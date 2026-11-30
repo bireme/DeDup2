@@ -1,7 +1,8 @@
 package dd.heuristics
 
 import dd.interfaces.{CompResult, Document, Heuristics}
-import dd.heuristics.Util.*
+import dd.tools.Util
+import dd.tools.Util.*
 
 /** Applies the LILACS/Sas Source rules to MongoDB documents. */
 class LilacsSasSourceHeuristic extends Heuristics:

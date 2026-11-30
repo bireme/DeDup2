@@ -53,23 +53,106 @@ class LilacsSasHeuristicSuite extends munit.FunSuite:
   /** Similarity of the titles of records 41320 and 41321 ("I. Parte" and "II parte"). */
   private val partTitleSimilarity: Double = 80.0 / 81.0
 
-  test("default SAS heuristic: a similar DOI is enough, whatever the other results"):
-    assert(isDuplicated(results(undefined, bibliographic.map(_ -> undefined).toMap + ("title" -> no),
+  test("NoticeTag finds retraction and erratum tags in four languages, ignoring case and accents"):
+    import dd.tools.NoticeTag.hasTag
+    val tagged = Seq(
+      "[RETRACTED ARTICLE] Characteristics of liver fibrosis",
+      "[retracted article]: evaluation of enemas containing sucralfate",
+      "Retraction: Effects of X",
+      "Sampling plan for the analysis of aflatoxin [Erratum]",
+      "(Corrigendum) Title",
+      "[Artículo retractado]",
+      "[ARTÍCULO RETRACTADO] Título",
+      "[Fe de erratas] Título",
+      "Título (Corrección)",
+      "[ARTIGO RETRATADO] Vaccinia bovina em gado leiteiro",
+      "[Artigo Parcialmente Retratado] Título",
+      "[Artigo retirado] Título",
+      "[Errata] Tecnologias relacionais",
+      "[articulo retrattado] Título",
+      "[Article rétracté] Titre",
+      "Rétractation : Titre",
+      "[Rectificatif] Titre")
+    tagged.foreach(title => assert(hasTag(title), title))
+
+    val untagged = Seq(
+      "Characteristics of liver fibrosis with different etiologies",
+      "Correction of scoliosis in adolescents",
+      "Correction of scoliosis: a review",
+      "Erratic behaviour of patients: a study",
+      "[Editorial] Zika en el Perú",
+      "Sentando las bases para la indización [Editorial]",
+      "(In)visibility of children with special health needs",
+      "[article portrayed]",
+      "")
+    untagged.foreach(title => assert(!hasTag(title), title))
+
+  test("default SAS heuristic: an article and its retraction notice with the same DOI are not duplicated"):
+    def withTitles(original: String, current: String, issue: SimilarityStatus): Seq[CompResult] =
+      results(no, Map("issue_number" -> issue, "pages" -> no), doiStatus = yes).map:
+        res => if res.fieldName == "title" then res.copy(originalField = original, currentField = current) else res
+
+    // Real case 898127 x 1387749: the notice was published in issue 4, the article in issue 3.
+    val article = "Percepção dos Professores de Medicina de uma Escola Pública Brasileira"
+    val notice = "[ARTIGO RETRATADO] Percepção dos Professores de Medicina de uma Escola Pública Brasileira"
+    assert(!isDuplicated(withTitles(article, notice, no)))
+    assert(!isDuplicated(withTitles(notice, article, no)))
+    // Same issue: the record of the retracted article itself, still duplicated.
+    assert(isDuplicated(withTitles(article, notice, yes)))
+    // Both or neither titles tagged: the DOI decides.
+    assert(isDuplicated(withTitles(notice, notice, no)))
+    assert(isDuplicated(withTitles(article, article, no)))
+
+  test("default SAS heuristic: a similar DOI is enough with identical titles, similar authors or similar pages"):
+    val notIdentical: Double = 0.9
+    val emptyBibliographic: Map[String, SimilarityStatus] = bibliographic.map(_ -> undefined).toMap
+
+    // Identical titles: enough, even with every other field empty or different.
+    assert(isDuplicated(results(undefined, emptyBibliographic, doiStatus = yes)))
+    assert(isDuplicated(results(no, Map("author" -> no, "pages" -> no), doiStatus = yes)))
+    // Titles not identical: similar authors or similar pages are enough.
+    assert(isDuplicated(results(no, Map("pages" -> no), titleSimilarity = notIdentical, doiStatus = yes)))
+    assert(isDuplicated(results(no, Map("author" -> no), titleSimilarity = notIdentical, doiStatus = yes)))
+    // Titles not identical and neither similar authors nor similar pages:
+    // the DOI alone is not enough.
+    assert(!isDuplicated(results(undefined, emptyBibliographic, titleSimilarity = notIdentical, doiStatus = yes)))
+    assert(!isDuplicated(results(no, Map("author" -> no, "pages" -> no), titleSimilarity = notIdentical,
       doiStatus = yes)))
-    assert(isDuplicated(results(no, Map("title" -> no, "author" -> no), doiStatus = yes)))
+    assert(!isDuplicated(results(undefined, Map("author" -> undefined, "pages" -> no),
+      titleSimilarity = notIdentical, doiStatus = yes)))
 
   test("default SAS heuristic: a different DOI rejects the pair, whatever the other results"):
     assert(!isDuplicated(results(yes, doiStatus = no)))
     assert(!isDuplicated(results(undefined, doiStatus = no)))
     assert(!isDuplicated(results(no, doiStatus = no)))
 
-  test("default SAS heuristic: similar URLs and similar authors are enough"):
-    assert(isDuplicated(results(yes, Map("title" -> no, "title_serial" -> no, "pages" -> no))))
+  test("default SAS heuristic: similar URLs and similar authors are enough when no result is different"):
+    // Similar but not identical titles, empty pages and issue: the general
+    // rule would reject the pair, the similar URL and authors accept it.
+    val emptyPagesAndIssue = Map("pages" -> undefined, "issue_number" -> undefined)
+    assert(isDuplicated(results(yes, emptyPagesAndIssue, titleSimilarity = 0.9)))
+    assert(!isDuplicated(results(undefined, emptyPagesAndIssue, titleSimilarity = 0.9)))
+    // One different result: the URL and the authors no longer decide.
+    assert(!isDuplicated(results(yes, emptyPagesAndIssue + ("issue_number" -> no), titleSimilarity = 0.9)))
+    assert(!isDuplicated(results(yes, Map("title_serial" -> no, "pages" -> no))))
     // Different authors: the URL does not help and the other results decide.
     assert(!isDuplicated(results(yes, Map("title" -> no, "title_serial" -> no, "author" -> no))))
     assert(isDuplicated(results(yes, Map("author" -> no))))
     assert(!isDuplicated(results(yes, Map("author" -> no), titleSimilarity = 0.9)))
     assert(isDuplicated(results(yes, Map("author" -> undefined), titleSimilarity = 0.9)))
+
+  test("default SAS heuristic: similar URLs and similar pages are enough when no result is different"):
+    // Similar but not identical titles, empty authors and issue: two empty
+    // fields, so the general rule would reject the pair; the similar URL and
+    // pages accept it.
+    val emptyAuthorsAndIssue = Map("author" -> undefined, "issue_number" -> undefined)
+    assert(isDuplicated(results(yes, emptyAuthorsAndIssue, titleSimilarity = 0.9)))
+    // Without the similar URL, the general rule decides.
+    assert(!isDuplicated(results(undefined, emptyAuthorsAndIssue, titleSimilarity = 0.9)))
+    // Neither similar authors nor similar pages: the URL alone is not enough.
+    assert(!isDuplicated(results(yes, emptyAuthorsAndIssue + ("pages" -> undefined), titleSimilarity = 0.9)))
+    // Similar pages but different authors: one different result, the URL no longer decides.
+    assert(!isDuplicated(results(yes, Map("author" -> no, "issue_number" -> undefined), titleSimilarity = 0.9)))
 
   test("default SAS heuristic does not require similar journal titles"):
     assert(isDuplicated(results(undefined, Map("title_serial" -> no))))

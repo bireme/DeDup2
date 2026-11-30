@@ -1,7 +1,7 @@
 package dd.heuristics
 
 import dd.interfaces.{CompResult, Document, Heuristics}
-import dd.heuristics.Util.*
+import dd.tools.Util.*
 
 /**
  * Identifies LILACS/Sas duplicate pairs from title similarities and

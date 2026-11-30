@@ -1,4 +1,4 @@
-package dd.heuristics
+package dd.tools
 
 import dd.interfaces.{CompResult, SimilarityStatus}
 

@@ -2,7 +2,8 @@ package dd
 
 import com.sun.net.httpserver.{HttpExchange, HttpServer}
 import dd.comparators.{UrlElement, UrlsComparator}
-import dd.heuristics.{LilacsSasHeuristic, UrlIdentity, Util}
+import dd.heuristics.LilacsSasHeuristic
+import dd.tools.{UrlIdentity, Util}
 import dd.interfaces.{CompResult, Document, SimilarityStatus}
 import dd.interfaces.SimilarityStatus.{no, undefined, yes}
 

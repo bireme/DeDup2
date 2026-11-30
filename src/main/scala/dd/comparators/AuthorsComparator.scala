@@ -25,6 +25,18 @@ import scala.util.{Failure, Success, Try, Using}
  * list has a similar author in the other list, except for at most
  * {@link AuthorsComparator.maxUnmatchedAuthors} of them (one when the shorter
  * list has four or more authors).
+ *
+ * An empty author string, or one that only says the author is anonymous
+ * ("Anon", "Anón", "Anónimo", ignoring case and accents), gives
+ * {@code undefined}: the author is unknown, not different.
+ *
+ * A name without a comma is taken as an institution (personal names are
+ * written "Surname, Given names"). Two institutions are compared by their
+ * words (see {@link AuthorsComparator.wordSimilarity}), because institutions
+ * often differ in a single word ("Sociedad de Biología Celular de Chile" and
+ * "Sociedad de Genética de Chile") that the character comparison of personal
+ * names does not weigh enough. When only one of the names has a comma, the
+ * personal-name comparison is kept.
  */
 class AuthorsComparator(fieldName: String,
                         occSeparator: String = "//@//") extends Comparator:
@@ -42,8 +54,14 @@ class AuthorsComparator(fieldName: String,
    * @param name normalized author name
    * @param bigrams precomputed Dice bigrams of {@code name}
    * @param isShortName whether the name has exactly two space-separated words
+   * @param isInstitution whether the raw name has no comma (an institution)
+   * @param words significant words of the name, used to compare institutions
    */
-  private case class Author(name: String, bigrams: Bigrams, isShortName: Boolean)
+  private case class Author(name: String,
+                            bigrams: Bigrams,
+                            isShortName: Boolean,
+                            isInstitution: Boolean,
+                            words: Seq[String])
 
   /**
    * Authors of one document.
@@ -94,7 +112,7 @@ class AuthorsComparator(fieldName: String,
                     status: SimilarityStatus): CompResult =
       CompResult("AuthorsComparator", fieldName, original.joined, current.joined, None, None, score, status)
 
-    if original.joined.trim.isEmpty || current.joined.trim.isEmpty then
+    if AuthorsComparator.isEmptyAuthors(original.joined) || AuthorsComparator.isEmptyAuthors(current.joined) then
       buildResult(score = 0, status = SimilarityStatus.undefined)
     else
       val oriSeq: Seq[Author] = original.authors
@@ -120,16 +138,21 @@ class AuthorsComparator(fieldName: String,
    */
   private def documentAuthors(document: Document): Authors =
     val (rawAuthors, normalizedAuthors) = getAuthors(fieldName, document)
-    Authors(rawAuthors.mkString(occSeparator), normalizedAuthors.map(toAuthor))
+    val authors: Seq[Author] = rawAuthors.zip(normalizedAuthors).map:
+      (raw, name) => toAuthor(name, isInstitution = !raw.contains(','))
+    Authors(rawAuthors.mkString(occSeparator), authors)
 
   /**
    * Precomputes the comparison values of a normalized author name.
    *
    * @param name normalized author name
+   * @param isInstitution whether the raw name has no comma
    * @return author with its precomputed values
    */
-  private def toAuthor(name: String): Author =
-    Author(name, DiceCoefficient.bigrams(name), name.split(" ").length == 2)
+  private def toAuthor(name: String,
+                       isInstitution: Boolean): Author =
+    Author(name, DiceCoefficient.bigrams(name), name.split(" ").length == 2, isInstitution,
+      if isInstitution then AuthorsComparator.significantWords(name) else Seq.empty)
 
   /**
    * Extracts and normalizes the authors stored in the selected field.
@@ -205,6 +228,21 @@ class AuthorsComparator(fieldName: String,
    */
   private def isSimilar(author1: Author,
                         author2: Author): Boolean =
+    if author1.isInstitution && author2.isInstitution then
+      AuthorsComparator.wordSimilarity(author1.name, author1.words, author2.name, author2.words) >=
+        AuthorsComparator.InstitutionSimilarityThreshold
+    else isPersonSimilar(author1, author2)
+
+  /**
+   * Checks whether two personal names should be considered similar,
+   * comparing their characters (Dice coefficient of bigrams).
+   *
+   * @param author1 first author value to compare
+   * @param author2 second author value to compare
+   * @return true when the provided values are considered similar, false otherwise
+   */
+  private def isPersonSimilar(author1: Author,
+                              author2: Author): Boolean =
     val similarity: Double = getSimilarity(author1, author2)
     val name1: String = author1.name
     val name2: String = author2.name
@@ -238,6 +276,88 @@ object AuthorsComparator:
   private val RepeatedSpaces: Pattern = Pattern.compile(" {2,}")
   private val Comma: Pattern = Pattern.compile(" *, *")
   private val Diacritics: Pattern = Pattern.compile("[\\p{InCombiningDiacriticalMarks}]")
+
+  /**
+   * Author strings used when the authors are unknown (anonymous), in lower
+   * case and without accents: "Anon", "Anón" and "Anónimo".
+   */
+  private val AnonymousAuthors: Set[String] = Set("anon", "anonimo")
+
+  /**
+   * Checks whether the authors of a document are unknown: the author string
+   * is empty or only "Anon", "Anón" or "Anónimo" (ignoring case, accents and
+   * surrounding spaces).
+   *
+   * @param authors author string of a document
+   * @return {@code true} when the authors must be treated as empty
+   */
+  private[dd] def isEmptyAuthors(authors: String): Boolean =
+    val normalized: String = withoutAccents(authors.trim.toLowerCase)
+    normalized.isEmpty || AnonymousAuthors.contains(normalized)
+
+  /** Minimum word similarity for two institutions to be the same. */
+  private[dd] val InstitutionSimilarityThreshold: Double = 0.8
+
+  /** Minimum Dice similarity for two words to match (tolerates typos). */
+  private val WordSimilarityThreshold: Double = 0.8
+
+  /**
+   * Function words of English, Spanish, Portuguese and French, in lower case
+   * and without accents. They are ignored when institutions are compared.
+   */
+  private val StopWords: Set[String] = Set(
+    // English
+    "a", "an", "and", "at", "for", "in", "of", "on", "the", "to",
+    // Spanish
+    "de", "del", "el", "en", "la", "las", "los", "para", "por", "un", "una", "y", "e", "con",
+    // Portuguese
+    "da", "das", "do", "dos", "na", "nas", "no", "nos", "o", "os", "as", "com", "em", "um", "uma",
+    // French
+    "au", "aux", "d", "des", "du", "et", "l", "le", "les", "pour", "sur", "une")
+
+  private val NonWord: Pattern = Pattern.compile("[^\\p{L}\\p{N}]+")
+
+  /**
+   * Significant words of a normalized name: split on anything that is not a
+   * letter or digit, without function words and repetitions.
+   *
+   * @param name normalized author name (lower case, without accents)
+   * @return significant words, in their original order
+   */
+  private[dd] def significantWords(name: String): Seq[String] =
+    NonWord.split(name).toSeq.filter(word => word.nonEmpty && !StopWords.contains(word)).distinct
+
+  /**
+   * Word similarity of two institution names: the fraction of the words of
+   * both names that have a matching word in the other name. Two words match
+   * when they are equal or their Dice similarity is at least
+   * {@code WordSimilarityThreshold}. Names without significant words are
+   * similar only when equal.
+   *
+   * Example: "Sociedad de Biología Celular de Chile" (sociedad, biologia,
+   * celular, chile) and "Sociedad de Genética de Chile" (sociedad, genetica,
+   * chile): 2 + 2 matching words out of 7, similarity 0.57.
+   *
+   * @param name1 first normalized name
+   * @param words1 significant words of the first name
+   * @param name2 second normalized name
+   * @param words2 significant words of the second name
+   * @return similarity between 0 and 1
+   */
+  private[dd] def wordSimilarity(name1: String,
+                                 words1: Seq[String],
+                                 name2: String,
+                                 words2: Seq[String]): Double =
+    if words1.isEmpty || words2.isEmpty then if name1 == name2 then 1.0 else 0.0
+    else
+      def matches(word: String, others: Seq[String]): Boolean =
+        others.exists(other => other == word || DiceCoefficient.score(word, other) >= WordSimilarityThreshold)
+      val matched: Int = words1.count(matches(_, words2)) + words2.count(matches(_, words1))
+      matched.toDouble / (words1.length + words2.length)
+
+  /** Lower-case text without accents. */
+  private def withoutAccents(text: String): String =
+    Diacritics.matcher(Normalizer.normalize(text, Form.NFD)).replaceAll("")
 
   /**
    * Checks whether two author lists have sizes that allow them to be similar:

@@ -1,14 +1,18 @@
 package dd.heuristics
 
 import dd.interfaces.{CompResult, Document, Heuristics}
-import dd.heuristics.Util.*
+import dd.tools.NoticeTag
+import dd.tools.Util.*
 import dd.interfaces.SimilarityStatus
 import dd.interfaces.SimilarityStatus.*
 
 /**
- * Identifies LILACS/Sas duplicate pairs. The DOI decides first; then similar
- * URLs together with similar authors; otherwise the number of different and
- * empty comparator results, the title similarity and the pages.
+ * Identifies LILACS/Sas duplicate pairs. A similar DOI decides when the titles
+ * are identical or the authors or pages are similar (except for an article
+ * and its retraction or erratum notice), and a different DOI rejects the pair;
+ * then similar URLs together with similar authors or pages, when no result is
+ * different; otherwise the number of different and empty comparator results,
+ * the title similarity and the pages.
  */
 class LilacsSasHeuristic extends Heuristics:
   private val titleField: String = "title"
@@ -17,6 +21,7 @@ class LilacsSasHeuristic extends Heuristics:
   private val pageField: String = "pages"
   private val urlField: String = "electronic_address"
   private val doiField: String = "doi_number"
+  private val issueField: String = "issue_number"
 
   /**
    * Determines whether the document pair is classified as duplicated.
@@ -32,9 +37,24 @@ class LilacsSasHeuristic extends Heuristics:
    * The rules, in order:
    *  1. Every field in {@code requiredSimFields} must be similar (currently
    *     none; the journal title is not required).
-   *  1. Similar DOIs: duplicated, whatever the other results are.
+   *  1. Similar DOIs: duplicated when the titles are identical (similarity
+   *     1.0, see {@code ~=}), the authors are similar or the pages are
+   *     similar; otherwise not duplicated. A DOI wrongly copied into another
+   *     record (a different title, with different or empty authors and pages)
+   *     is not enough. The other results are not considered. Exception: an
+   *     article and its retraction or erratum notice (different issue numbers
+   *     and a notice tag, such as "[RETRACTED ARTICLE]" or "[Errata]", in
+   *     English, Spanish, Portuguese or French, ignoring case, in only one of
+   *     the titles) are not duplicated.
    *  1. Different DOIs: not duplicated, whatever the other results are.
-   *  1. Similar URLs and similar authors: duplicated.
+   *  1. Similar URLs, similar authors or similar pages, and no different
+   *     ({@code no}) result: duplicated. Empty fields are accepted, so this
+   *     rule only matters when the titles are similar but not identical and
+   *     the general rule below would reject the pair (two or more empty
+   *     fields, or empty pages). A single different result, such as the
+   *     journal title, leaves the decision to the general rule, because
+   *     generic URLs (a journal home page) shared by different articles of the
+   *     same authors must not be enough.
    *  1. Otherwise (DOI undefined), at most one result may be different. The
    *     count of different results includes the URL: a different URL is one
    *     difference, while a similar URL does not help. The count of empty
@@ -67,13 +87,19 @@ class LilacsSasHeuristic extends Heuristics:
     if requiredSimFields.exists(fld => getStatus(fld, resultMap) != yes) then false
     else
       val doiStatus = getStatus(doiField, resultMap)
+      lazy val titleSim = similarity(results, titleField)
       lazy val urlStatus = getStatus(urlField, resultMap)
       lazy val authorStatus = getStatus(authorField, resultMap)
+      lazy val pageStatus = getStatus(pageField, resultMap)
       lazy val differentFieldCount: Int = resultMap.count((_, status) => status == no)
 
-      if doiStatus == yes then true
+      if doiStatus == yes then
+        // Parentheses are required: '~=' ends in '=', so Scala gives it the
+        // lowest precedence, below '||'.
+        ((titleSim ~= 1.0) || authorStatus == yes || pageStatus == yes) &&
+        !isNoticeOfSameDoi(results, resultMap)
       else if doiStatus == no then false
-      else if urlStatus == yes && authorStatus == yes && differentFieldCount == 0 then true
+      else if urlStatus == yes && (authorStatus == yes || pageStatus == yes) && differentFieldCount == 0 then true
       else
         //val similarFieldCount: Int = resultMap.count((_, status) => status == yes)
         // Empty fields: URL and DOI are left out, so the count does not depend
@@ -84,7 +110,7 @@ class LilacsSasHeuristic extends Heuristics:
         val maxNoConditions: Int = 1
 
         (differentFieldCount <= maxNoConditions) && {
-            if similarity(results, titleField) ~= 1.0 then
+            if titleSim ~= 1.0 then
               // No field is 'no' (empty fields allowed), or no field is empty:
               // every field is filled, the pages are 'yes' and one other field
               // (possibly the URL) is 'no'.
@@ -94,6 +120,24 @@ class LilacsSasHeuristic extends Heuristics:
               // are 'yes'.
               (differentFieldCount == 0) && (undefinedFieldCount <= 1) && (getStatus(pageField, resultMap) == yes)
         }
+
+  /**
+   * Checks whether a pair with similar DOIs is an article and its retraction
+   * or erratum notice: the issue numbers differ and only one of the titles
+   * has a notice tag (see {@link dd.tools.NoticeTag}). Such notices are
+   * published in a later issue but often catalogued with the DOI of the
+   * article they refer to.
+   *
+   * @param results comparator results, with the raw titles
+   * @param resultMap status of each compared field
+   * @return {@code true} when the pair is an article and its notice
+   */
+  private def isNoticeOfSameDoi(results: Seq[CompResult],
+                                resultMap: Map[String, SimilarityStatus]): Boolean =
+    getStatus(issueField, resultMap) == no && {
+      val (originalTitle, currentTitle) = dd.tools.Util.values(results, titleField)
+      NoticeTag.hasTag(originalTitle) != NoticeTag.hasTag(currentTitle)
+    }
 
   /**
    * Status of a field comparison.

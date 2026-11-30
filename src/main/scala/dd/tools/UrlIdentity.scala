@@ -1,4 +1,4 @@
-package dd.heuristics
+package dd.tools
 
 import dd.comparators.UrlsComparator
 import dd.interfaces.SimilarityStatus
@@ -34,7 +34,8 @@ import scala.util.matching.Regex
  *
  * The result has three states: {@code yes} (same document), {@code no}
  * (different documents) and {@code undefined} (could not be decided, e.g. a
- * download failed). Downloaded pages are cached by URL, requests to the same
+ * download failed). Pages downloaded successfully are cached by URL (failed
+ * downloads are not, so they are retried later), requests to the same
  * host are spaced out and 429/5xx answers are retried.
  */
 object UrlIdentity:
@@ -53,8 +54,8 @@ object UrlIdentity:
   /** SciELO issue order used by ahead-of-print articles, whose pid changes on publication. */
   private val AheadOfPrintIssue: String = "0050"
 
-  private val ConnectTimeout: Duration = Duration.ofSeconds(10)
-  private val RequestTimeout: Duration = Duration.ofSeconds(20)
+  private val ConnectTimeout: Duration = Duration.ofSeconds(20)
+  private val RequestTimeout: Duration = Duration.ofSeconds(40)
   private val MaxBodyBytes: Int = 5 * 1024 * 1024
   private val MaxAttempts: Int = 3
   private val RetryDelayMillis: Long = 1000
@@ -98,7 +99,8 @@ object UrlIdentity:
       .followRedirects(HttpClient.Redirect.NORMAL)
       .build()
 
-  private val cache: ConcurrentHashMap[String, Option[Page]] = ConcurrentHashMap()
+  /** Pages downloaded successfully, by URL; failures are not kept, so they are retried. */
+  private val cache: ConcurrentHashMap[String, Page] = ConcurrentHashMap()
   private val nextRequest: mutable.Map[String, Long] = mutable.Map()
 
   /**
@@ -236,11 +238,16 @@ object UrlIdentity:
   def finalUri(url: String): Option[URI] =
     page(url).map(_.finalUri)
 
-  /** Downloads a URL once and keeps the result in the cache. */
+  /**
+   * Downloads a URL and keeps the page in the cache when the download
+   * succeeds. A failure is not kept: the next request for the same URL
+   * downloads it again.
+   */
   private[dd] def page(url: String): Option[Page] =
     val key: String = fetchUrl(url)
     if cache.size > MaxCacheSize then cache.clear()
-    cache.computeIfAbsent(key, download(_, 1))
+    // computeIfAbsent records no mapping when the function returns null.
+    Option(cache.computeIfAbsent(key, download(_, 1).orNull))
 
   /**
    * Downloads a URL, retrying 429 and 5xx answers.

@@ -1,7 +1,7 @@
 package dd.heuristics
 
 import dd.interfaces.{CompResult, Document, Heuristics}
-import dd.heuristics.Util.*
+import dd.tools.Util.*
 
 /** Applies the LIS duplicate-detection rules to MongoDB documents. */
 class LisHeuristic extends Heuristics:

@@ -1,7 +1,8 @@
 package dd.heuristics
 
 import dd.interfaces.{CompResult, Document, Heuristics}
-import dd.heuristics.Util.*
+import dd.tools.Util
+import dd.tools.Util.*
 
 /** Applies the LILACS/MNTam duplicate-detection rules to MongoDB documents. */
 class LilacsMntamHeuristic extends Heuristics:

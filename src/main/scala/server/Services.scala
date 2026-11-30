@@ -6,7 +6,7 @@ import dd.finders.{LuceneDocsFinder, ScoredDocument}
 import dd.interfaces.Document
 import jakarta.servlet.http.{HttpServlet, HttpServletRequest, HttpServletResponse}
 import org.apache.lucene.document.{Field, StoredField, TextField, Document as LuceneDocument}
-import org.apache.lucene.index.{DirectoryReader, IndexWriter, IndexWriterConfig}
+import org.apache.lucene.index.{DirectoryReader, IndexWriter, IndexWriterConfig, SegmentInfos}
 import org.apache.lucene.store.FSDirectory
 import org.eclipse.jetty.ee11.servlet.{ServletContextHandler, ServletHolder}
 import org.eclipse.jetty.server.Server as JettyServer
@@ -56,8 +56,9 @@ private final class ServicesServlet(confDirectory: Path,
                                     indexesDirectory: Path) extends HttpServlet:
   private val ConfigExtension = ".cfg"
   private val SchemaPrefix = "/schema/"
-  private val HiddenFields = Set("user", "pswd", "password")
+  private val HiddenFields = Set("user", "pswd", "password", "credentials")
   private val DeletePrefix = "/delete/"
+  private val OptimizePrefix = "/optimize/"
   private val PutPrefix = "/put/"
   private val IdField = "id"
   private val DbaseField = "dbase"
@@ -66,9 +67,12 @@ private final class ServicesServlet(confDirectory: Path,
   private val PutUsage =
     s"Use POST /DeDup2/services/put/<database>/<schema>/<id> with Content-Type $JsonContentType"
   private val DuplicatesPath = "/get/duplicates"
+  private val PostDuplicatesPath = "/duplicates"
+  private val FormContentType = "application/x-www-form-urlencoded"
   private val DatabaseParameter = "database"
   private val SchemaParameter = "schema"
   private val QuantityParameter = "quantity"
+  private val ControlParameters = Set(DatabaseParameter, SchemaParameter, QuantityParameter)
   private val DefaultQuantity = 10
   private val DefaultMaxDocs = 1000
   private val indexLock = new Object
@@ -80,6 +84,12 @@ private final class ServicesServlet(confDirectory: Path,
   override def doPost(request: HttpServletRequest,
                       response: HttpServletResponse): Unit =
     Option(request.getPathInfo).getOrElse("") match
+      case PostDuplicatesPath =>
+        if Option(request.getContentType).exists(_.toLowerCase.startsWith(FormContentType)) then
+          writeDuplicates(request, response, "duplicates")
+        else
+          writeJson(response, HttpServletResponse.SC_UNSUPPORTED_MEDIA_TYPE, Json.obj("STATUS" -> "ERROR",
+            "MESSAGE" -> s"Content-Type must be $FormContentType, got: ${Option(request.getContentType).getOrElse("")}"))
       case path if path.startsWith(PutPrefix) => writePut(request, response, path.stripPrefix(PutPrefix))
       case path if path == PutPrefix.stripSuffix("/") =>
         writeJson(response, HttpServletResponse.SC_BAD_REQUEST, errorJson(PutUsage))
@@ -94,10 +104,15 @@ private final class ServicesServlet(confDirectory: Path,
       case "/indexes" => writeList(response, "indexes", indexes())
       case path if path.startsWith(SchemaPrefix) => writeSchema(response, path.stripPrefix(SchemaPrefix))
       case path if path.startsWith(DeletePrefix) => writeDelete(response, path.stripPrefix(DeletePrefix))
-      case DuplicatesPath => writeDuplicates(request, response)
+      case path if path.startsWith(OptimizePrefix) => writeOptimize(response, path.stripPrefix(OptimizePrefix))
+      case DuplicatesPath => writeDuplicates(request, response, "get/duplicates")
       case path if path == PutPrefix.stripSuffix("/") || path.startsWith(PutPrefix) =>
         response.setHeader("Allow", "POST")
         writeJson(response, HttpServletResponse.SC_METHOD_NOT_ALLOWED, errorJson(PutUsage))
+      case PostDuplicatesPath =>
+        response.setHeader("Allow", "POST")
+        writeJson(response, HttpServletResponse.SC_METHOD_NOT_ALLOWED,
+          errorJson(s"Use POST /DeDup2/services/duplicates with Content-Type $FormContentType, or GET /DeDup2/services/get/duplicates"))
       case other =>
         writeJson(response, HttpServletResponse.SC_NOT_FOUND, errorJson(s"Unknown service: $other"))
 
@@ -160,6 +175,46 @@ private final class ServicesServlet(confDirectory: Path,
       case Failure(error) =>
         Console.err.println(s"Services/delete/$arguments: ${error.getMessage}")
         writeJson(response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, Json.obj("STATUS" -> "ERROR"))
+
+  /**
+   * Optimizes an index, merging all its segments into one (Lucene
+   * forceMerge(1)), which also physically removes the deleted documents, as
+   * the legacy DeDup GET /optimize/{database} service does. It may take long
+   * on large indexes; searches running meanwhile keep working.
+   * @param response HTTP response
+   * @param indexName request path after /optimize/, the index name
+   */
+  private def writeOptimize(response: HttpServletResponse,
+                            indexName: String): Unit =
+    val result: Try[(Int, Int)] =
+      if indexName.isEmpty || indexName.contains('/') then Failure(RequestError(s"Invalid optimize request, expected optimize/<database>: $indexName"))
+      else requestIndexPath(indexName).flatMap(optimizeIndex)
+
+    result match
+      case Success((before, after)) =>
+        writeJson(response, HttpServletResponse.SC_OK, Json.obj("STATUS" -> "OK", "segmentsBefore" -> before, "segmentsAfter" -> after))
+      case Failure(error: RequestError) =>
+        writeJson(response, HttpServletResponse.SC_BAD_REQUEST, Json.obj("STATUS" -> "ERROR", "MESSAGE" -> error.getMessage))
+      case Failure(error) =>
+        Console.err.println(s"Services/optimize/$indexName: ${error.getMessage}")
+        writeJson(response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
+                  Json.obj("STATUS" -> "ERROR", "MESSAGE" -> Option(error.getMessage).getOrElse(error.toString)))
+
+  /**
+   * Merges the segments of an index into a single one and commits.
+   * @param path Lucene index path
+   * @return number of segments before and after the merge
+   */
+  private def optimizeIndex(path: Path): Try[(Int, Int)] =
+    indexLock.synchronized:
+      Using.Manager: use =>
+        val directory = use(FSDirectory.open(path))
+        val before = SegmentInfos.readLatestCommit(directory).size
+        val config = new IndexWriterConfig().setOpenMode(IndexWriterConfig.OpenMode.APPEND)
+        val writer = use(new IndexWriter(directory, config))
+        writer.forceMerge(1)
+        writer.commit()
+        (before, SegmentInfos.readLatestCommit(directory).size)
 
   /**
    * Resolves an index name to an existing Lucene index inside the indexes directory.
@@ -274,23 +329,32 @@ private final class ServicesServlet(confDirectory: Path,
    * Finds the documents of the requested indexes that are duplicated or very
    * similar to the document described by the query parameters.
    *
-   * Parameters: database (repeatable), schema, quantity (default 10) and the
-   * document fields defined in the schema; the schema search field is
-   * required. Candidates are those accepted by the schema finder
-   * (minSimilarity, auxQuery, maxDocs) and, when the schema defines a
-   * heuristic, by that heuristic. They are sorted by similarity and Lucene
-   * score, and the first quantity ones are returned.
+   * Serves both GET /get/duplicates (query string) and POST /duplicates
+   * (application/x-www-form-urlencoded body), with the same parameters and
+   * response as the legacy DeDup services.
    *
-   * @param request HTTP request with the query parameters
+   * Parameters: database (repeatable, and a value may hold several indexes
+   * separated by //@//), schema, quantity (default 10) and the document
+   * fields defined in the schema; the
+   * schema search field is required. Candidates are those accepted by the
+   * schema finder (minSimilarity, auxQuery, maxDocs) and, when the schema
+   * defines a heuristic, by that heuristic. They are sorted by similarity and
+   * Lucene score, and the first quantity ones are returned.
+   *
+   * @param request HTTP request with the query or form parameters
    * @param response HTTP response
+   * @param service service name used in the error log
    */
   private def writeDuplicates(request: HttpServletRequest,
-                              response: HttpServletResponse): Unit =
+                              response: HttpServletResponse,
+                              service: String): Unit =
+    response.setHeader("Access-Control-Allow-Origin", "*")
     val parameters: Seq[(String, Seq[String])] =
       request.getParameterMap.asScala.toSeq.map((name, values) => name -> values.toSeq)
     val result: Try[Seq[Duplicate]] =
       for
         databases <- parameterValues(parameters, DatabaseParameter)
+          .map(_.flatMap(_.split(java.util.regex.Pattern.quote(OccurrenceSeparator))).map(_.trim).filter(_.nonEmpty).distinct)
         schemaName <- singleParameter(parameters, SchemaParameter)
         quantity <- quantityParameter(parameters)
         schema <- schemaFields(schemaName)
@@ -313,7 +377,7 @@ private final class ServicesServlet(confDirectory: Path,
       case Failure(error: RequestError) =>
         writeJson(response, HttpServletResponse.SC_BAD_REQUEST, Json.obj("STATUS" -> "ERROR", "MESSAGE" -> error.getMessage))
       case Failure(error) =>
-        Console.err.println(s"Services/get/duplicates?${Option(request.getQueryString).getOrElse("")}: ${error.getMessage}")
+        Console.err.println(s"Services/$service?${Option(request.getQueryString).getOrElse("")}: ${error.getMessage}")
         writeJson(response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
                   Json.obj("STATUS" -> "ERROR", "MESSAGE" -> Option(error.getMessage).getOrElse(error.toString)))
 
@@ -351,7 +415,7 @@ private final class ServicesServlet(confDirectory: Path,
   private def queryDocument(parameters: Seq[(String, Seq[String])],
                             schema: SchemaFields): Try[Document] =
     Try:
-      val fieldParameters = parameters.filterNot((name, _) => Set(DatabaseParameter, SchemaParameter, QuantityParameter).contains(name))
+      val fieldParameters = parameters.filterNot((name, _) => ControlParameters.contains(name))
       val unknown = fieldParameters.map(_._1).filterNot(schema.allowed.contains).sorted
       if unknown.nonEmpty then
         throw RequestError(s"Parameters not in schema: ${unknown.mkString(", ")}. Allowed: ${schema.allowed.toSeq.sorted.mkString(", ")}")
@@ -393,13 +457,29 @@ private final class ServicesServlet(confDirectory: Path,
                 found ++ accepted.map(Duplicate(name, _)).toSeq
             finally finder.close()
 
-  /** Echoes the request parameters: one value as a string, several as an array. */
-  private def parametersJson(parameters: Seq[(String, Seq[String])]): JsObject =
-    JsObject(parameters.map:
-      case (name, Seq(value)) => name -> JsString(value)
-      case (name, values) => name -> JsArray(values.map(JsString(_))))
+  /** Splits values on //@// (ignoring the surrounding spaces), as the legacy DeDup does. */
+  private def occurrences(values: Seq[String]): Seq[String] =
+    values.flatMap(_.split(" *" + java.util.regex.Pattern.quote(OccurrenceSeparator) + " *", -1))
 
-  /** Converts a candidate into JSON, with repeated fields joined by //@//. */
+  /** One occurrence becomes a JSON string, several become a JSON array. */
+  private def occurrencesJson(values: Seq[String]): JsValue =
+    occurrences(values) match
+      case Seq(value) => JsString(value)
+      case several => JsArray(several.map(JsString(_)))
+
+  /**
+   * Echoes the request parameters as the legacy DeDup does: keys in
+   * alphabetical order, "id":"?" added when the request has no id, and
+   * values split on //@// (one occurrence as a string, several as an array).
+   */
+  private def parametersJson(parameters: Seq[(String, Seq[String])]): JsObject =
+    val withId = if parameters.exists(_._1 == IdField) then parameters else parameters :+ (IdField -> Seq("?"))
+    JsObject(withId.sortBy(_._1).map((name, values) => name -> occurrencesJson(values)))
+
+  /**
+   * Converts a candidate into JSON. Repeated fields, or values holding
+   * occurrences separated by //@//, become arrays, as in the legacy DeDup.
+   */
   private def duplicateJson(duplicate: Duplicate): JsObject =
     val header = Seq(
       "score" -> duplicate.found.score.toString,
@@ -411,7 +491,7 @@ private final class ServicesServlet(confDirectory: Path,
       .filterNot((name, _) => reserved.contains(name))
       .groupMap(_._1)(_._2)
     val order = duplicate.found.document.fields.map(_._1).distinct.filter(fields.contains)
-    JsObject((header ++ order.map(name => name -> fields(name).mkString(OccurrenceSeparator))).map((name, value) => name -> JsString(value)))
+    JsObject(header.map((name, value) => name -> JsString(value)) ++ order.map(name => name -> occurrencesJson(fields(name))))
 
   /** Splits the put request path into index, schema and document id. */
   private def putArguments(arguments: String): Try[(String, String, String)] =

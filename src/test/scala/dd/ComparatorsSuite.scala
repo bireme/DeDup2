@@ -85,6 +85,47 @@ class ComparatorsSuite extends munit.FunSuite:
     assertEquals(result.isSimilar, SimilarityStatus.no)
     assertEquals(result.similarity, 0.0)
 
+  test("AuthorsComparator treats \"Anon\" (ignoring case) as empty authors"):
+    val comparator = new AuthorsComparator("authors")
+    def compare(left: String, right: String) =
+      comparator.compare(Document(Seq("authors" -> left)), Document(Seq("authors" -> right))).isSimilar
+
+    // Real case: 23117 x 23129, "Anon" against the real author.
+    assertEquals(compare("Anon", "Orozco, Mario"), SimilarityStatus.undefined)
+    assertEquals(compare("Orozco, Mario", " ANON "), SimilarityStatus.undefined)
+    assertEquals(compare("anon", "Anon"), SimilarityStatus.undefined)
+    // Only the whole string: an author named Anon among others is a regular name.
+    assertEquals(compare("Anon//@//Silva, Joao", "Orozco, Mario//@//Souza, Maria"), SimilarityStatus.no)
+    assertEquals(AuthorsComparator.isEmptyAuthors("Anonymous"), false)
+    // "Anón" and "Anónimo", with or without accents, in any case.
+    Seq("Anón", "anón", "ANÓN", "Anon", "anon", "ANON", "Anónimo", "anónimo", "ANÓNIMO", "Anonimo", "anonimo",
+        "ANONIMO", "AnÓnImO").foreach: value =>
+      assert(AuthorsComparator.isEmptyAuthors(value), value)
+      assertEquals(compare(value, "Orozco, Mario"), SimilarityStatus.undefined, value)
+
+  test("AuthorsComparator compares institutions (names without comma) by their words"):
+    val comparator = new AuthorsComparator("authors")
+    def compare(left: String, right: String) =
+      comparator.compare(Document(Seq("authors" -> left)), Document(Seq("authors" -> right))).isSimilar
+
+    // One different word: different institutions (Dice of the characters accepted them).
+    assertEquals(compare("Sociedad de Biología Celular de Chile", "Sociedad de Genética de Chile"), SimilarityStatus.no)
+    assertEquals(compare("Sociedad Chilena de Cardiología", "Sociedad Chilena de Pediatría"), SimilarityStatus.no)
+    assertEquals(compare("Ministerio de Salud de Chile", "Ministerio de Salud de Perú"), SimilarityStatus.no)
+    // Case, accents, punctuation and function words do not matter; typos are tolerated.
+    assertEquals(compare("Instituto nacional de salud", "Instituto Nacional de Salud"), SimilarityStatus.yes)
+    assertEquals(compare("Pan American Health Organization", "Pan Américan Health Organization"), SimilarityStatus.yes)
+    assertEquals(compare("Brasil. Ministério da Saúde", "Brasil Ministerio de Saude"), SimilarityStatus.yes)
+    assertEquals(compare("Organización Panamericana de la Salud", "Organizacion Panamericana de Salud"), SimilarityStatus.yes)
+    assertEquals(compare("Organización Panamericana de la Salud", "Organizacón Panamericana de la Salud"), SimilarityStatus.yes)
+    // A personal name on one side keeps the personal-name comparison.
+    assertEquals(compare("Dagli, Elif", "Dagli Elif"), SimilarityStatus.yes)
+
+    assertEquals(AuthorsComparator.significantWords("sociedad de biologia celular de chile"),
+      Seq("sociedad", "biologia", "celular", "chile"))
+    assertEqualsDouble(AuthorsComparator.wordSimilarity("", Seq("sociedad", "biologia", "celular", "chile"),
+      "", Seq("sociedad", "genetica", "chile")), 4.0 / 7.0, 1e-9)
+
   test("AuthorsComparator.compatibleSizes accepts t1 <= t2 <= ceil(t1 + t1 / 2)"):
     val maxLonger = Map(1 -> 2, 2 -> 3, 3 -> 5, 4 -> 6, 5 -> 8, 6 -> 9, 7 -> 11, 8 -> 12, 9 -> 14, 10 -> 15)
 

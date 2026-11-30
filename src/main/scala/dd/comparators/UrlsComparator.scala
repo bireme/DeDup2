@@ -1,6 +1,6 @@
 package dd.comparators
 
-import dd.heuristics.UrlIdentity
+import dd.tools.UrlIdentity
 import dd.interfaces.{CompResult, Comparator, Document, SimilarityStatus}
 
 import java.net.{URI, URLDecoder}
@@ -143,7 +143,7 @@ object UrlsComparator:
   /**
    * Checks whether two URLs, after following their redirects, end at the
    * same document according to {@link sameUrl}. Downloads are shared with
-   * {@link dd.heuristics.UrlIdentity} (same cache, retries and request
+   * {@link dd.tools.UrlIdentity} (same cache, retries and request
    * spacing).
    *
    * @param originalUrl URL of the original document
