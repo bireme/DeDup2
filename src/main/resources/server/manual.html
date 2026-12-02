@@ -183,8 +183,7 @@ fiadmin.pswd=&lt;senha&gt;</code></pre>
 <table>
 <tr><th>Arquivo</th><th>Uso</th></tr>
 <tr><td><code>self/LILACS_Sas_Seven_self.cfg</code></td><td>Duplicados da LILACS_Sas (heurística padrão).</td></tr>
-<tr><td><code>self/LILACS_Sas_Seven_strong_self.cfg</code></td><td>Duplicados da LILACS_Sas com a heurística rigorosa.</td></tr>
-<tr><td><code>LILACS_Sas_Seven.cfg</code></td><td>Comparação de registros contra o índice LILACS_Sas (heurística rigorosa).</td></tr>
+<tr><td><code>LILACS_Sas_Seven.cfg</code></td><td>Comparação de registros contra o índice LILACS_Sas (heurística padrão).</td></tr>
 <tr><td><code>LILACS_Sas_Three.cfg</code></td><td>Comparação de registros contra o índice LILACS_Sas usando só título, revista e ano (heurística LilacsSasHeuristicThree).</td></tr>
 <tr><td><code>self/LILACS_Sas_Source_Five_self.cfg</code></td><td>Duplicados da LILACS_Sas_Source.</td></tr>
 <tr><td><code>self/LILACS_MNT_Six_self.cfg</code></td><td>Duplicados da LILACS_MNT.</td></tr>
@@ -299,7 +298,6 @@ fiadmin.pswd=&lt;senha&gt;</code></pre>
 <table>
 <tr><th>Heurística</th><th>Base</th><th>Regra resumida</th></tr>
 <tr><td><code>LilacsSasHeuristic</code></td><td>LILACS_Sas</td><td>Padrão da LILACS_Sas (explicada abaixo).</td></tr>
-<tr><td><code>LilacsSasHeuristicStrong</code></td><td>LILACS_Sas</td><td>Rigorosa: revista, volume, fascículo, autores, páginas <strong>e URL</strong> precisam ser parecidos. Sem URL o par é rejeitado.</td></tr>
 <tr><td><code>LilacsSasHeuristicThree</code></td><td>LILACS_Sas</td><td>Usa só título, revista e ano. Título idêntico: revista e ano não podem ser diferentes (vazios são aceitos). Título apenas parecido: revista e ano precisam ser parecidos.</td></tr>
 <tr><td><code>LilacsSasSourceHeuristic</code></td><td>LILACS_Sas_Source</td><td>Compara ISSN, volume, fascículo e ano. Revista idêntica: bastam 3 desses 4 iguais; revista apenas parecida: os 4.</td></tr>
 <tr><td><code>LilacsMntHeuristic</code></td><td>LILACS_MNT</td><td>Volume, fascículo, autores e páginas precisam ser parecidos.</td></tr>
@@ -357,7 +355,6 @@ fiadmin.pswd=&lt;senha&gt;</code></pre>
 <table>
 <tr><th>Script</th><th>Configuração usada</th></tr>
 <tr><td><code>SelfCheckDuplicated_LILACS_Sas.sh</code></td><td><code>self/LILACS_Sas_Seven_self.cfg</code></td></tr>
-<tr><td><code>SelfCheckDuplicated_LILACS_Sas_strong.sh</code></td><td><code>self/LILACS_Sas_Seven_strong_self.cfg</code></td></tr>
 <tr><td><code>SelfCheckDuplicated_LILACS_Sas_Source.sh</code></td><td><code>self/LILACS_Sas_Source_Five_self.cfg</code></td></tr>
 <tr><td><code>SelfCheckDuplicated_MNT.sh</code></td><td><code>self/LILACS_MNT_Six_self.cfg</code></td></tr>
 <tr><td><code>SelfCheckDuplicated_MNTam.sh</code></td><td><code>self/LILACS_MNTam_Five_self.cfg</code></td></tr>
@@ -483,7 +480,7 @@ script=sci_arttext&amp;pid=S0365-05962008000500005"</code></pre>
 <li>result: os duplicados, do mais parecido para o menos parecido. similarity é a similaridade do campo de busca (0 a 1); score é a pontuação interna da busca e serve só para desempate; database é o índice onde o registro foi encontrado (o índice do schema). Os demais itens são os campos guardados no índice.</li>
 <li>Um campo com várias ocorrências aparece como lista (<code>["…","…"]</code>); com uma só, como texto.</li>
 </ol>
-<div class="note">Só aparecem os candidatos aprovados pela heurística do schema. Por isso vale a pena enviar todos os campos disponíveis: um campo ausente vira undefined e pode impedir a aprovação. Exemplo: o schema <code>LILACS_Sas_Seven</code> usa a heurística rigorosa, que exige URL; sem <code>electronic_address</code> a resposta é sempre <code>total: 0</code>.</div>
+<div class="note">Só aparecem os candidatos aprovados pela heurística do schema. Por isso vale a pena enviar todos os campos disponíveis: um campo ausente vira undefined e pode impedir a aprovação. Exemplo: no schema <code>LILACS_Sas_Three</code>, quando o título é apenas parecido, a revista e o ano precisam ser parecidos; sem <code>title_serial</code> e <code>publication_year</code> esse candidato nunca é aprovado.</div>
 <p>Erros comuns: parâmetro fora do schema (400 Parameters not in schema: …, com a lista dos aceitos), campo de busca vazio (400), schema inexistente (400), parâmetro database (400, não é mais aceito), índice indicado no schema inexistente (500), POST sem formulário (415), GET em /duplicates (405).</p>
 <h3 id="8-5-incluir-um-registro-post-put">8.5 Incluir um registro (POST /put)</h3>
 <pre><code>curl -X POST http://&lt;servidor&gt;:7071/DeDup2/services/put/LILACS_Sas_Three/990001 \

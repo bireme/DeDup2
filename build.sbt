@@ -1,8 +1,8 @@
 name := "DeDup2"
 
-version := "1.14.1"
+version := "1.14.2"
 
-scalaVersion := "3.10.0"
+scalaVersion := "3.10.1"
 
 val luceneVersion = "10.5.2"
 val commonsCVSVersion = "1.14.1"

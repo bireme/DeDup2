@@ -2,7 +2,7 @@ package dd.configurators
 
 import dd.comparators.{AuthorsComparator, DiceComparator, DoiComparator, ExactComparator, JaccardComparator, LevenshteinComparator, LevenshteinJaccardComparator, NGramComparator, NumberComparator, RegexComparator, UrlsComparator}
 import dd.finders.LuceneDocsFinder
-import dd.heuristics.{DirevHeuristic, LilacsMntHeuristic, LilacsMntamHeuristic, LilacsSasHeuristicStrong, LilacsSasHeuristic, LilacsSasHeuristicThree,LilacsSasSourceHeuristic, LisHeuristic}
+import dd.heuristics.{DirevHeuristic, LilacsMntHeuristic, LilacsMntamHeuristic, LilacsSasHeuristic, LilacsSasHeuristicThree,LilacsSasSourceHeuristic, LisHeuristic}
 import dd.interfaces.{Comparator, DocsFinder, DocsProducer, Heuristics, Reporter}
 import dd.producers.{CSVProducer, JsonProducer, LuceneProducer, MongoDBProducer, MongoDBProducerConfig, MySqlProducerConfig, MysqlProducer}
 import dd.reporters.{ConsoleReporter, JsonReporter, LuceneReporter, MongoDBReporter, PipeReporter}
@@ -155,8 +155,6 @@ object ConfMain:
 
   private val requiredReportFields: Seq[String] = Seq("dbase", "id")
   private val heuristicFactories: Map[String, () => Heuristics] = Map(
-    "LilacsSasHeuristicStrong" -> (() => new LilacsSasHeuristicStrong),
-    "dd.heuristics.LilacsSasHeuristicStrong" -> (() => new LilacsSasHeuristicStrong),
     "LilacsSasHeuristic" -> (() => new LilacsSasHeuristic),
     "dd.heuristics.LilacsSasHeuristic" -> (() => new LilacsSasHeuristic),
     "LilacsSasHeuristicThree" -> (() => new LilacsSasHeuristicThree),

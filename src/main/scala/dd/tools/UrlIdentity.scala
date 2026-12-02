@@ -12,7 +12,7 @@ import java.security.MessageDigest
 import java.text.Normalizer
 import java.time.Duration
 import java.util.HexFormat
-import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.{CompletableFuture, ConcurrentHashMap, ExecutorService, Executors, Future, TimeUnit}
 import scala.collection.mutable
 import scala.util.{Try, Using}
 import scala.util.matching.Regex
@@ -34,9 +34,11 @@ import scala.util.matching.Regex
  *
  * The result has three states: {@code yes} (same document), {@code no}
  * (different documents) and {@code undefined} (could not be decided, e.g. a
- * download failed). Pages downloaded successfully are cached by URL (failed
- * downloads are not, so they are retried later), requests to the same
- * host are spaced out and 429/5xx answers are retried.
+ * download failed). Pages downloaded successfully are cached by URL; failed
+ * downloads are remembered for 30 minutes, so the same URL is not retried for
+ * every pair. Each URL is downloaded by one thread at a time (other threads
+ * wait for its result), a whole download is limited to 60 seconds, requests
+ * to the same host are spaced out and 429/5xx answers are retried.
  */
 object UrlIdentity:
   /** Identifiers of a document, by kind: doi, scielo_pid, scielo_aid, canonical. */
@@ -56,6 +58,10 @@ object UrlIdentity:
 
   private val ConnectTimeout: Duration = Duration.ofSeconds(20)
   private val RequestTimeout: Duration = Duration.ofSeconds(40)
+  /** Limit for a whole download: connection, retries and body. */
+  private val DownloadTimeout: Duration = Duration.ofSeconds(60)
+  /** How long a failed download is remembered before the URL is tried again. */
+  private val FailureTtlMillis: Long = 30 * 60 * 1000L
   private val MaxBodyBytes: Int = 5 * 1024 * 1024
   private val MaxAttempts: Int = 3
   private val RetryDelayMillis: Long = 1000
@@ -99,8 +105,14 @@ object UrlIdentity:
       .followRedirects(HttpClient.Redirect.NORMAL)
       .build()
 
-  /** Pages downloaded successfully, by URL; failures are not kept, so they are retried. */
+  /** Pages downloaded successfully, by URL. */
   private val cache: ConcurrentHashMap[String, Page] = ConcurrentHashMap()
+  /** Time (epoch millis) of the last failed download, by URL. */
+  private val failures: ConcurrentHashMap[String, java.lang.Long] = ConcurrentHashMap()
+  /** Downloads in progress, by URL, so that each URL is downloaded by one thread at a time. */
+  private val inFlight: ConcurrentHashMap[String, CompletableFuture[Option[Page]]] = ConcurrentHashMap()
+  /** Runs each download in its own virtual thread, so that it can be abandoned on timeout. */
+  private lazy val downloadExecutor: ExecutorService = Executors.newVirtualThreadPerTaskExecutor()
   private val nextRequest: mutable.Map[String, Long] = mutable.Map()
 
   /**
@@ -240,14 +252,59 @@ object UrlIdentity:
 
   /**
    * Downloads a URL and keeps the page in the cache when the download
-   * succeeds. A failure is not kept: the next request for the same URL
-   * downloads it again.
+   * succeeds. A failure is remembered for {@code FailureTtlMillis}: until
+   * then the URL is not downloaded again. The download runs outside any
+   * cache lock, so a slow URL does not block requests for other URLs.
    */
   private[dd] def page(url: String): Option[Page] =
     val key: String = fetchUrl(url)
-    if cache.size > MaxCacheSize then cache.clear()
-    // computeIfAbsent records no mapping when the function returns null.
-    Option(cache.computeIfAbsent(key, download(_, 1).orNull))
+    Option(cache.get(key)).orElse:
+      if recentFailure(key) then None
+      else
+        val pending: CompletableFuture[Option[Page]] = CompletableFuture()
+        Option(inFlight.putIfAbsent(key, pending)) match
+          // Another thread is downloading the same URL: wait for its result.
+          case Some(running) => Try(running.join()).toOption.flatten
+          case None =>
+            val result: Option[Page] = Try(downloadWithDeadline(key)).toOption.flatten
+            // Waiting threads are always released, even when remember fails.
+            try remember(key, result)
+            finally
+              inFlight.remove(key, pending)
+              pending.complete(result)
+            result
+
+  /** Indicates whether the download of a URL failed less than {@code FailureTtlMillis} ago. */
+  private def recentFailure(key: String): Boolean =
+    Option(failures.get(key)).exists: failedAt =>
+      if System.currentTimeMillis() - failedAt < FailureTtlMillis then true
+      else
+        failures.remove(key, failedAt)
+        false
+
+  /** Keeps a downloaded page in the cache, or the time of the failure. */
+  private def remember(key: String, downloaded: Option[Page]): Unit =
+    downloaded match
+      case Some(value) =>
+        if cache.size > MaxCacheSize then cache.clear()
+        cache.put(key, value)
+      case None =>
+        if failures.size > MaxCacheSize then failures.clear()
+        failures.put(key, System.currentTimeMillis())
+
+  /**
+   * Downloads a URL in a separate virtual thread, waiting at most
+   * {@code DownloadTimeout} for the whole download (connection, retries and
+   * body). On timeout the download thread is interrupted and the URL counts
+   * as a failure.
+   */
+  private def downloadWithDeadline(key: String): Option[Page] =
+    val task: Future[Option[Page]] = downloadExecutor.submit(() => download(key, 1))
+    try task.get(DownloadTimeout.toMillis, TimeUnit.MILLISECONDS)
+    catch
+      case _: Exception =>
+        task.cancel(true)
+        None
 
   /**
    * Downloads a URL, retrying 429 and 5xx answers.

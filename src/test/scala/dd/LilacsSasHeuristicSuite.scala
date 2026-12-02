@@ -1,6 +1,6 @@
 package dd
 
-import dd.heuristics.{LilacsSasHeuristicStrong, LilacsSasHeuristic, LilacsSasHeuristicThree}
+import dd.heuristics.{LilacsSasHeuristic, LilacsSasHeuristicThree}
 import dd.interfaces.{CompResult, Document, SimilarityStatus}
 import dd.interfaces.SimilarityStatus.{no, undefined, yes}
 
@@ -37,15 +37,8 @@ class LilacsSasHeuristicSuite extends munit.FunSuite:
   private def isDuplicated(results: Seq[CompResult]): Boolean =
     new LilacsSasHeuristic().isDuplicated(candidate, results)
 
-  test("strong and default SAS heuristics accept matching bibliographic fields and URLs"):
-    val resultsWithSameUrls: Seq[CompResult] = results(yes)
-
-    assert(new LilacsSasHeuristicStrong().isDuplicated(candidate, resultsWithSameUrls))
-    assert(isDuplicated(resultsWithSameUrls))
-
-  test("strong SAS heuristic rejects absent or conflicting URLs"):
-    assert(!new LilacsSasHeuristicStrong().isDuplicated(candidate, results(undefined)))
-    assert(!new LilacsSasHeuristicStrong().isDuplicated(candidate, results(no)))
+  test("default SAS heuristic accepts matching bibliographic fields and URLs"):
+    assert(isDuplicated(results(yes)))
 
   /** Bibliographic fields other than the title. */
   private val bibliographic: Seq[String] = Seq("title_serial", "volume_serial", "issue_number", "author", "pages")
@@ -234,11 +227,6 @@ class LilacsSasHeuristicSuite extends munit.FunSuite:
       val withComparators: Seq[CompResult] = results(undefined, overrides, titleSimilarity)
       assertEquals(isDuplicated(withoutUrlAndDoi(withComparators)), isDuplicated(withComparators),
         s"$overrides, title similarity $titleSimilarity")
-
-  test("strong SAS heuristic rejects different journal titles"):
-    val differentJournal = results(yes, Map("title_serial" -> no))
-
-    assert(!new LilacsSasHeuristicStrong().isDuplicated(candidate, differentJournal))
 
   /**
    * Results of the LILACS_Sas_Three schema: title, journal title and
