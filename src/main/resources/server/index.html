@@ -1,0 +1,613 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeDup2 – Serviços de identificação de registros duplicados</title>
+<style>
+  :root {
+    --fg: #1f2933; --muted: #52606d; --line: #d9e2ec; --bg: #ffffff; --soft: #f5f7fa;
+    --accent: #0b5cad; --accent-soft: #e6f0fa; --ok: #1b7f3b; --warn: #a15c00; --warn-soft: #fff4e0;
+    --get: #1b7f3b; --post: #0b5cad;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.55 "Liberation Sans", Arial, Helvetica, sans-serif; color: var(--fg); background: var(--bg); }
+  header { background: var(--accent); color: #fff; padding: 20px 24px;
+           display: flex; align-items: center; gap: 20px; }
+  header h1 { margin: 0 0 6px; font-size: 28px; }
+  header p { margin: 0; opacity: .9; }
+  header .logo { flex: 0 0 auto; width: 96px; height: 96px; padding: 8px; border-radius: 50%;
+                 background: #fff; box-shadow: 0 2px 10px rgba(0, 0, 0, .25); }
+  header .manual { margin-left: auto; color: #fff; border: 1px solid rgba(255, 255, 255, .7); border-radius: 4px;
+                   padding: 6px 12px; text-decoration: none; font-size: 14px; white-space: nowrap; }
+  header .manual:hover { background: rgba(255, 255, 255, .15); }
+  @media (max-width: 600px) { header { flex-wrap: wrap; } header .logo { width: 64px; height: 64px; padding: 5px; } }
+  .layout { display: flex; max-width: 1200px; margin: 0 auto; }
+  nav { flex: 0 0 240px; padding: 24px 16px; position: sticky; top: 0; align-self: flex-start; max-height: 100vh; overflow-y: auto; }
+  nav a { display: block; color: var(--muted); text-decoration: none; padding: 3px 8px; border-radius: 4px; font-size: 14px; }
+  nav a:hover { background: var(--soft); color: var(--accent); }
+  nav .group { margin: 14px 0 4px 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: bold; }
+  main { flex: 1; min-width: 0; padding: 8px 24px 64px; }
+  h2 { margin-top: 40px; padding-bottom: 6px; border-bottom: 2px solid var(--line); }
+  h3 { margin-top: 32px; }
+  code, pre { font-family: "Liberation Mono", Consolas, monospace; font-size: 14px; }
+  code { background: var(--soft); padding: 1px 5px; border-radius: 3px; }
+  pre { background: #1f2933; color: #e4e7eb; padding: 14px 16px; border-radius: 6px; overflow-x: auto; line-height: 1.45; }
+  pre code { background: none; padding: 0; color: inherit; }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 15px; }
+  th, td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--soft); }
+  .method { display: inline-block; min-width: 52px; text-align: center; color: #fff; font-weight: bold; font-size: 13px; padding: 2px 8px; border-radius: 4px; margin-right: 6px; }
+  .GET { background: var(--get); } .POST { background: var(--post); }
+  .endpoint { font-family: "Liberation Mono", Consolas, monospace; font-size: 15px; background: var(--soft); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; margin: 10px 0; overflow-x: auto; white-space: nowrap; }
+  .note { background: var(--accent-soft); border-left: 4px solid var(--accent); padding: 10px 14px; border-radius: 4px; margin: 14px 0; }
+  .warn { background: var(--warn-soft); border-left: 4px solid var(--warn); padding: 10px 14px; border-radius: 4px; margin: 14px 0; }
+  .flow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 14px 0; }
+  .flow span.step { background: var(--accent-soft); border: 1px solid #b6d0ea; border-radius: 6px; padding: 8px 12px; font-size: 14px; }
+  .flow span.arrow { color: var(--muted); }
+  /* Tester */
+  .tester { border: 1px solid var(--line); border-radius: 8px; padding: 16px; background: var(--soft); }
+  .tester label { display: block; font-size: 14px; font-weight: bold; margin: 10px 0 4px; }
+  .tester select, .tester input, .tester textarea { width: 100%; padding: 7px 9px; border: 1px solid #bcccdc; border-radius: 4px; font: inherit; font-size: 14px; background: #fff; }
+  .tester select[multiple] { height: 110px; }
+  .tester .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 16px; }
+  .tester .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0 16px; }
+  .tester .hint { font-weight: normal; color: var(--muted); font-size: 13px; }
+  .tester button { margin-top: 14px; background: var(--accent); color: #fff; border: 0; border-radius: 4px; padding: 9px 18px; font: inherit; cursor: pointer; }
+  .tester button.secondary { background: #fff; color: var(--accent); border: 1px solid var(--accent); }
+  .tester pre { max-height: 520px; }
+  #tester-url, .tester-url { word-break: break-all; font-size: 13px; color: var(--muted); }
+  footer { color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); margin-top: 48px; padding-top: 12px; }
+  @media (max-width: 860px) { .layout { display: block; } nav { position: static; max-height: none; } }
+</style>
+</head>
+<body>
+<header>
+  <img class="logo" src="DeDup2.png" alt="DeDup2: documento comparado com sua imagem no espelho">
+  <div>
+    <h1>DeDup2</h1>
+    <p>Serviços web para encontrar registros bibliográficos duplicados ou muito parecidos</p>
+  </div>
+  <a class="manual" href="manual.html">Manual do usuário</a>
+</header>
+
+<div class="layout">
+<nav>
+  <div class="group">Introdução</div>
+  <a href="#visao-geral">Visão geral</a>
+  <a href="#como-funciona">Como funciona</a>
+  <a href="#conceitos">Conceitos</a>
+  <div class="group">Serviços</div>
+  <a href="#resumo">Resumo</a>
+  <a href="#schemas">Listar schemas</a>
+  <a href="#indexes">Listar índices</a>
+  <a href="#schema">Ver um schema</a>
+  <a href="#get-duplicates">Duplicados (GET)</a>
+  <a href="#post-duplicates">Duplicados (POST)</a>
+  <a href="#put">Incluir documento</a>
+  <a href="#delete">Excluir documento</a>
+  <a href="#optimize">Otimizar índice</a>
+  <div class="group">Referência</div>
+  <a href="manual.html">Manual do usuário</a>
+  <a href="#respostas">Respostas e erros</a>
+  <a href="#diferencas">Diferenças do DeDup antigo</a>
+  <a href="#testar">Testar agora</a>
+  <a href="#testar-consultas">Consultar schemas e índices</a>
+</nav>
+
+<main>
+
+<h2 id="visao-geral">Visão geral</h2>
+<p>
+  O DeDup2 compara um registro bibliográfico com os registros já existentes em uma base (o índice indicado no schema) e devolve os
+  que parecem ser o <strong>mesmo documento</strong>. Ele é usado, por exemplo, antes de cadastrar um artigo, para
+  verificar se ele já existe na LILACS.
+</p>
+<p>
+  Todos os serviços ficam abaixo de <code>http://&lt;servidor&gt;:&lt;porta&gt;/DeDup2/services</code> e respondem
+  em <strong>JSON</strong> (UTF-8). A porta padrão é <code>7071</code>.
+  Esta página fica em <code>http://&lt;servidor&gt;:&lt;porta&gt;/DeDup2/</code>.
+</p>
+<div class="warn">
+  <strong>Atenção:</strong> os serviços não pedem senha. Os serviços de <a href="#put">inclusão</a>,
+  <a href="#delete">exclusão</a> e <a href="#optimize">otimização</a> alteram os índices. O servidor deve ficar
+  acessível apenas na rede interna.
+</div>
+
+<h2 id="como-funciona">Como funciona</h2>
+<p>Ao receber um registro, o serviço de duplicados segue estes passos:</p>
+<div class="flow">
+  <span class="step">1. Registro enviado<br><small>título, autores, revista…</small></span><span class="arrow">→</span>
+  <span class="step">2. Busca de candidatos<br><small>títulos parecidos no índice</small></span><span class="arrow">→</span>
+  <span class="step">3. Comparação campo a campo<br><small>yes / no / undefined</small></span><span class="arrow">→</span>
+  <span class="step">4. Regras de decisão<br><small>heurística do schema</small></span><span class="arrow">→</span>
+  <span class="step">5. Resposta<br><small>os mais parecidos primeiro</small></span>
+</div>
+<ol>
+  <li><strong>Busca de candidatos.</strong> O índice é pesquisado pelo campo de busca do schema (normalmente o título).
+    Só seguem os registros cujo título tem semelhança igual ou maior que o <code>minSimilarity</code> do schema
+    (por exemplo 0,85), ignorando acentos, maiúsculas e pontuação.</li>
+  <li><strong>Comparação.</strong> Cada campo do schema (revista, volume, número, autores, páginas, URL, DOI…) é comparado
+    por um comparador próprio, que responde <em>yes</em> (semelhante), <em>no</em> (diferente) ou
+    <em>undefined</em> (vazio ou inválido em algum dos lados).</li>
+  <li><strong>Decisão.</strong> Se o schema define uma <em>heurística</em>, ela decide, a partir desses resultados, quais
+    candidatos são duplicados. Sem heurística, todos os candidatos da busca são devolvidos.</li>
+  <li><strong>Resposta.</strong> Os aceitos são ordenados pela semelhança do título e devolvidos até o limite
+    <code>quantity</code>.</li>
+</ol>
+<div class="note">
+  Quanto mais campos forem enviados, melhor a decisão. Campos não enviados ficam como <em>undefined</em>, e algumas
+  heurísticas exigem certos campos. A do schema <code>LILACS_Sas_Seven</code>, por exemplo, exige revista, volume,
+  número, autores, páginas e URL semelhantes; sem a URL, nenhum registro é aceito.
+</div>
+
+<h2 id="conceitos">Conceitos</h2>
+<table>
+  <tr><th>Termo</th><th>Significado</th></tr>
+  <tr><td>Índice (<em>database</em>)</td><td>Cópia de uma base organizada para busca rápida (Lucene), guardada em uma pasta do servidor. Ex.: <code>LILACS_Sas</code>, <code>LIS</code>. Cada schema indica o seu índice em <code>finder.lucene.index</code>; a busca de duplicados e a inclusão usam sempre esse índice. Veja <a href="#indexes">Listar índices</a>.</td></tr>
+  <tr><td>Schema</td><td>Arquivo de configuração (<code>conf/&lt;nome&gt;.cfg</code>) que diz qual campo é usado na busca, a semelhança mínima, como cada campo é comparado e qual heurística decide. Veja <a href="#schemas">Listar schemas</a>.</td></tr>
+  <tr><td>Campo de busca</td><td>O campo usado para encontrar os candidatos (<code>finder.lucene.searchField</code>, em geral <code>title</code>). É <strong>obrigatório</strong> em toda consulta e inclusão.</td></tr>
+  <tr><td>Campos aceitos</td><td><code>id</code>, <code>dbase</code>, o campo de busca, os campos dos comparadores (<code>fieldName</code>) e os <code>otherFields</code> dos relatórios do schema. Qualquer outro campo é recusado.</td></tr>
+  <tr><td>Ocorrências <code>//@//</code></td><td>Um campo com vários valores (vários autores, várias URLs) é enviado com os valores separados por <code>//@//</code>, ou repetindo o parâmetro. Ex.: <code>author=Silva, J.//@//Souza, M.</code></td></tr>
+  <tr><td>Similaridade</td><td>Número de 0 a 1 que indica o quanto dois títulos se parecem (1 = idênticos após normalizar).</td></tr>
+</table>
+
+<h2 id="resumo">Resumo dos serviços</h2>
+<table>
+  <tr><th>Método</th><th>Caminho (após <code>/DeDup2/services</code>)</th><th>Função</th><th>Altera dados?</th></tr>
+  <tr><td><span class="method GET">GET</span></td><td><a href="#schemas"><code>/schemas</code></a></td><td>Lista os schemas</td><td>não</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><a href="#indexes"><code>/indexes</code></a></td><td>Lista os índices</td><td>não</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><a href="#schema"><code>/schema/{schema}</code></a></td><td>Mostra um schema (sem credenciais)</td><td>não</td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><a href="#get-duplicates"><code>/get/duplicates</code></a></td><td>Procura duplicados (parâmetros na URL)</td><td>não</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><a href="#post-duplicates"><code>/duplicates</code></a></td><td>Procura duplicados (parâmetros no corpo)</td><td>não</td></tr>
+  <tr><td><span class="method POST">POST</span></td><td><a href="#put"><code>/put/{schema}/{id}</code></a></td><td>Inclui um documento</td><td><strong>sim</strong></td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><a href="#delete"><code>/delete/{database}/{id}</code></a></td><td>Exclui um documento</td><td><strong>sim</strong></td></tr>
+  <tr><td><span class="method GET">GET</span></td><td><a href="#optimize"><code>/optimize/{database}</code></a></td><td>Otimiza um índice</td><td><strong>sim</strong></td></tr>
+</table>
+
+<!-- ===================================================================== -->
+<h3 id="schemas"><span class="method GET">GET</span> Listar schemas</h3>
+<div class="endpoint">http://&lt;servidor&gt;:&lt;porta&gt;/DeDup2/services/schemas</div>
+<p>Lista os schemas disponíveis: os nomes dos arquivos <code>.cfg</code> da pasta de configuração, sem a extensão.
+  Não tem parâmetros.</p>
+<pre><code>curl http://localhost:7071/DeDup2/services/schemas</code></pre>
+<pre><code>{"schemas":["LILACS_Sas_Seven","LILACS_Sas_Three"]}</code></pre>
+<div class="note">Os schemas da verificação interna de cada base (programa <code>SelfCheckDuplicated</code>,
+  terminados em <code>_self</code>) ficam na pasta <code>conf/self</code> e não são schemas dos serviços: não
+  aparecem nesta lista e não podem ser usados nos outros serviços.</div>
+
+<!-- ===================================================================== -->
+<h3 id="indexes"><span class="method GET">GET</span> Listar índices</h3>
+<div class="endpoint">http://&lt;servidor&gt;:&lt;porta&gt;/DeDup2/services/indexes</div>
+<p>Lista os índices (bases) existentes no servidor, usados na exclusão e na otimização. Não tem parâmetros.</p>
+<pre><code>curl http://localhost:7071/DeDup2/services/indexes</code></pre>
+<pre><code>{"indexes":["DIREV","LILACS_MNT","LILACS_MNTam","LILACS_Sas","LILACS_Sas_Source","LIS"]}</code></pre>
+
+<!-- ===================================================================== -->
+<h3 id="schema"><span class="method GET">GET</span> Ver um schema</h3>
+<div class="endpoint">http://&lt;servidor&gt;:&lt;porta&gt;/DeDup2/services/schema/{schema}</div>
+<p>Mostra o conteúdo do schema. Use-o para descobrir quais campos podem ser enviados e como eles são comparados.
+  Por segurança, os elementos <code>user</code>, <code>pswd</code>, <code>password</code> e <code>credentials</code>
+  são retirados da resposta.</p>
+<table>
+  <tr><th>Parâmetro</th><th>Onde</th><th>Descrição</th></tr>
+  <tr><td><code>schema</code></td><td>caminho</td><td>Nome do schema, como aparece em <a href="#schemas">Listar schemas</a>.</td></tr>
+</table>
+<pre><code>curl http://localhost:7071/DeDup2/services/schema/LILACS_Sas_Seven</code></pre>
+<pre><code>{"producer":{"lucene":{"index":"indexes/LILACS_Sas", …}},
+ "finder":{"lucene":{"index":"indexes/LILACS_Sas","searchField":"title","minSimilarity":0.85}},
+ "comparators":[{"levenshteinJaccard":{"fieldName":"title_serial","normalize":true,"minSimilarity":0.8}},
+                {"number":{"fieldName":"publication_year"}},
+                {"number":{"fieldName":"volume_serial"}},
+                {"number":{"fieldName":"issue_number"}},
+                {"authors":{"fieldName":"author"}},
+                {"regex":{"fieldName":"pages","normalize":true,"regex":"e?0*(\\d+)","compString":"$1"}},
+                {"urls":{"fieldName":"electronic_address"}}],
+ "heuristic":"LilacsSasHeuristicStrong",
+ "reporters":[{"console":{"minTrue":2}}]}</code></pre>
+<p>Neste schema, o campo de busca é <code>title</code> e os campos aceitos são: <code>id</code>, <code>dbase</code>,
+  <code>title</code>, <code>title_serial</code>, <code>publication_year</code>, <code>volume_serial</code>,
+  <code>issue_number</code>, <code>author</code>, <code>pages</code> e <code>electronic_address</code>. O índice usado
+  pela busca e pela inclusão é o do <code>finder</code>: <code>indexes/LILACS_Sas</code>, ou seja, o índice
+  <code>LILACS_Sas</code> (só o nome final da pasta é considerado).</p>
+
+<!-- ===================================================================== -->
+<h3 id="get-duplicates"><span class="method GET">GET</span> Procurar duplicados</h3>
+<div class="endpoint">http://&lt;servidor&gt;:&lt;porta&gt;/DeDup2/services/get/duplicates?schema=…&amp;quantity=…&amp;&lt;campo&gt;=…</div>
+<p>Procura, no índice do schema, os documentos duplicados ou muito parecidos com o documento descrito pelos parâmetros.</p>
+<table>
+  <tr><th>Parâmetro</th><th>Obrigatório</th><th>Descrição</th></tr>
+  <tr><td><code>schema</code></td><td>sim</td><td>Schema usado na busca e na comparação (<a href="#schemas">Listar schemas</a>). Um único valor. A busca é feita no índice indicado no próprio schema (<code>finder.lucene.index</code>).</td></tr>
+  <tr><td><code>quantity</code></td><td>não</td><td>Número máximo de documentos devolvidos. Inteiro positivo; padrão <strong>10</strong>.</td></tr>
+  <tr><td><code>&lt;campo de busca&gt;</code></td><td>sim</td><td>Normalmente <code>title</code>. Não pode ficar vazio.</td></tr>
+  <tr><td><code>&lt;outros campos&gt;</code></td><td>não</td><td>Os demais campos aceitos pelo schema (<a href="#schema">Ver um schema</a>). Valores múltiplos separados por <code>//@//</code>.</td></tr>
+</table>
+<p>Lembre de codificar os valores para URL (espaço → <code>%20</code>, <code>&amp;</code> → <code>%26</code>…).
+  Com <code>curl</code>, use <code>-G</code> com <code>--data-urlencode</code>:</p>
+<pre><code>curl -G http://localhost:7071/DeDup2/services/get/duplicates \
+  --data-urlencode "schema=LILACS_Sas_Seven" \
+  --data-urlencode "quantity=3" \
+  --data-urlencode "title=Characteristics of liver fibrosis with different etiologies using a fully quantitative fibrosis assessment tool" \
+  --data-urlencode "title_serial=Braz. j. med. biol. res" \
+  --data-urlencode "volume_serial=50" \
+  --data-urlencode "issue_number=6" \
+  --data-urlencode "author=Wu, Q.//@//You, H.//@//Zhao, X." \
+  --data-urlencode "pages=e5234" \
+  --data-urlencode "electronic_address=http://www.scielo.br/scielo.php?script=sci_arttext&amp;pid=S0100-879X2017000600703"</code></pre>
+<p>Resposta (resumida):</p>
+<pre><code>{
+  "params": {
+    "author": ["Wu, Q.", "You, H.", "Zhao, X."],
+    "electronic_address": "http://www.scielo.br/scielo.php?script=sci_arttext&amp;pid=S0100-879X2017000600703",
+    "id": "?",
+    "issue_number": "6",
+    "pages": "e5234",
+    "quantity": "3",
+    "schema": "LILACS_Sas_Seven",
+    "title": "Characteristics of liver fibrosis with different etiologies using a fully quantitative fibrosis assessment tool",
+    "title_serial": "Braz. j. med. biol. res",
+    "volume_serial": "50"
+  },
+  "total": 2,
+  "result": [
+    {
+      "score": "100.0",
+      "similarity": "1.0",
+      "database": "LILACS_Sas",
+      "dbase": "LILACS_Sas",
+      "id": "839311",
+      "title": "Characteristics of liver fibrosis with different etiologies using a fully quantitative fibrosis assessment tool",
+      "title_serial": "Braz. j. med. biol. res",
+      "volume_serial": "50",
+      "issue_number": "6",
+      "author": ["Wu, Q.", "You, H.", "Zhao, X."],
+      "pages": "e5234",
+      "doi_number": "10.1590/1414-431x20175234",
+      "electronic_address": "http://www.scielo.br/scielo.php?script=sci_arttext&amp;pid=S0100-879X2017000600703",
+      "link_fiadmin": "https://fi-admin.bvsalud.org/bibliographic/edit-analytic/839311",
+      …
+    },
+    {
+      "score": "100.0",
+      "similarity": "0.8629457364341085",
+      "database": "LILACS_Sas",
+      "id": "1039239",
+      "title": "[RETRACTED ARTICLE] Characteristics of liver fibrosis with different etiologies …",
+      …
+    }
+  ]
+}</code></pre>
+<table>
+  <tr><th>Elemento</th><th>Descrição</th></tr>
+  <tr><td><code>params</code></td><td>Os parâmetros recebidos, em ordem alfabética. Quando não há <code>id</code>, aparece <code>"id":"?"</code>. Um valor com várias ocorrências vira lista.</td></tr>
+  <tr><td><code>total</code></td><td>Quantidade de documentos devolvidos (no máximo <code>quantity</code>).</td></tr>
+  <tr><td><code>result</code></td><td>Os documentos encontrados, do mais parecido para o menos parecido.</td></tr>
+  <tr><td><code>similarity</code></td><td>Semelhança do título com o enviado (0 a 1). É o critério principal de ordenação.</td></tr>
+  <tr><td><code>score</code></td><td>Pontuação interna da busca. Serve só para desempate.</td></tr>
+  <tr><td><code>database</code></td><td>Índice onde o documento foi encontrado (o índice do schema).</td></tr>
+  <tr><td>demais elementos</td><td>Todos os campos guardados no índice para o documento, com os textos originais. Campos com várias ocorrências aparecem como lista.</td></tr>
+</table>
+<div class="note">
+  <strong>Resultado vazio</strong> (<code>"total":0</code>) não é erro: significa que nenhum documento passou pela busca e
+  pela heurística. Confira se foram enviados os campos que a heurística do schema exige.<br>
+  <strong>Mesmo documento repetido:</strong> o índice guarda uma linha por idioma do título; por isso o mesmo
+  <code>id</code> pode aparecer mais de uma vez, com títulos em idiomas diferentes.
+</div>
+
+<!-- ===================================================================== -->
+<h3 id="post-duplicates"><span class="method POST">POST</span> Procurar duplicados</h3>
+<div class="endpoint">http://&lt;servidor&gt;:&lt;porta&gt;/DeDup2/services/duplicates</div>
+<p>Mesmo serviço da versão GET, com os <strong>mesmos parâmetros e a mesma resposta</strong>, mas os parâmetros vão no
+  corpo da requisição. Prefira esta versão para textos longos, que podem ultrapassar o tamanho máximo de uma URL.</p>
+<ul>
+  <li>Cabeçalho obrigatório: <code>Content-Type: application/x-www-form-urlencoded</code>. Outro tipo de conteúdo
+    recebe o erro HTTP 415.</li>
+  <li>Um GET neste endereço recebe HTTP 405 com a orientação de uso.</li>
+</ul>
+<pre><code>curl -X POST http://localhost:7071/DeDup2/services/duplicates \
+  --data-urlencode "schema=LILACS_Sas_Seven" \
+  --data-urlencode "quantity=3" \
+  --data-urlencode "title=Characteristics of liver fibrosis with different etiologies using a fully quantitative fibrosis assessment tool" \
+  --data-urlencode "author=Wu, Q.//@//You, H.//@//Zhao, X."</code></pre>
+<p>(<code>curl --data-urlencode</code> já envia o <code>Content-Type</code> correto.)</p>
+
+<!-- ===================================================================== -->
+<h3 id="put"><span class="method POST">POST</span> Incluir documento</h3>
+<div class="endpoint">http://&lt;servidor&gt;:&lt;porta&gt;/DeDup2/services/put/{schema}/{id}</div>
+<p>Inclui um documento no índice do schema (<code>finder.lucene.index</code>), para que ele passe a ser encontrado nas buscas.</p>
+<table>
+  <tr><th>Parâmetro</th><th>Onde</th><th>Descrição</th></tr>
+  <tr><td><code>schema</code></td><td>caminho</td><td>Schema que define o índice, os campos aceitos e o campo de busca.</td></tr>
+  <tr><td><code>id</code></td><td>caminho</td><td>Identificador do documento.</td></tr>
+  <tr><td>corpo</td><td>JSON</td><td>Objeto com os campos do documento. <code>Content-Type: application/json</code>. Os valores podem ser texto, número ou lista (lista vira ocorrências <code>//@//</code>). O campo de busca é obrigatório. Se o corpo tiver <code>id</code>, ele deve ser igual ao do caminho.</td></tr>
+</table>
+<pre><code>curl -X POST http://localhost:7071/DeDup2/services/put/LILACS_Sas_Seven/999999 \
+  -H "Content-Type: application/json" \
+  -d '{"title": "Título do artigo",
+       "title_serial": "Rev. exemplo",
+       "volume_serial": "10",
+       "issue_number": "2",
+       "author": ["Silva, João", "Souza, Maria"],
+       "pages": "15"}'</code></pre>
+<table>
+  <tr><th>HTTP</th><th>Resposta</th><th>Quando</th></tr>
+  <tr><td>201</td><td><code>{"STATUS":"OK"}</code></td><td>Documento incluído.</td></tr>
+  <tr><td>409</td><td><code>{"STATUS":"ALREADY EXISTS"}</code></td><td>Já existe um documento com esse <code>id</code> no índice (nada é alterado).</td></tr>
+  <tr><td>400</td><td><code>{"STATUS":"ERROR","MESSAGE":"…"}</code></td><td>Caminho inválido, tipo de conteúdo errado, JSON inválido, campo fora do schema, campo de busca vazio etc.</td></tr>
+  <tr><td>500</td><td><code>{"STATUS":"ERROR","MESSAGE":"…"}</code></td><td>O índice indicado no schema não existe, ou erro ao gravar.</td></tr>
+  <tr><td>405</td><td><code>{"error":"…"}</code></td><td>Requisição GET neste endereço.</td></tr>
+</table>
+<div class="warn">O documento incluído é perdido quando o índice é recriado (por exemplo, pelo programa
+  <code>SelfCheckDuplicated</code>, que gera o índice de novo a partir do banco).</div>
+
+<!-- ===================================================================== -->
+<h3 id="delete"><span class="method GET">GET</span> Excluir documento</h3>
+<div class="endpoint">http://&lt;servidor&gt;:&lt;porta&gt;/DeDup2/services/delete/{database}/{id}</div>
+<p>Exclui do índice todos os documentos com o <code>id</code> informado (todas as linhas do documento, uma por idioma do título).</p>
+<pre><code>curl http://localhost:7071/DeDup2/services/delete/LILACS_Sas/999999</code></pre>
+<table>
+  <tr><th>HTTP</th><th>Resposta</th><th>Quando</th></tr>
+  <tr><td>200</td><td><code>{"STATUS":"OK"}</code></td><td>Documento(s) excluído(s).</td></tr>
+  <tr><td>404</td><td><code>{"STATUS":"NOT FOUND"}</code></td><td>Nenhum documento com esse <code>id</code>.</td></tr>
+  <tr><td>500</td><td><code>{"STATUS":"ERROR"}</code></td><td>Índice inexistente, caminho inválido ou erro ao gravar.</td></tr>
+</table>
+<div class="note">O <code>id</code> é comparado de forma exata. O DeDup antigo aceitava <code>*</code> no final do
+  <code>id</code> para excluir vários documentos de uma vez; o DeDup2 não aceita.</div>
+
+<!-- ===================================================================== -->
+<h3 id="optimize"><span class="method GET">GET</span> Otimizar índice</h3>
+<div class="endpoint">http://&lt;servidor&gt;:&lt;porta&gt;/DeDup2/services/optimize/{database}</div>
+<p>Junta os segmentos do índice em um só e remove fisicamente os documentos excluídos, o que deixa as buscas mais
+  rápidas e libera espaço em disco. É útil depois de muitas inclusões e exclusões.</p>
+<pre><code>curl http://localhost:7071/DeDup2/services/optimize/LILACS_Sas</code></pre>
+<pre><code>{"STATUS":"OK","segmentsBefore":7,"segmentsAfter":1}</code></pre>
+<table>
+  <tr><th>HTTP</th><th>Resposta</th><th>Quando</th></tr>
+  <tr><td>200</td><td><code>{"STATUS":"OK","segmentsBefore":n,"segmentsAfter":1}</code></td><td>Índice otimizado.</td></tr>
+  <tr><td>400</td><td><code>{"STATUS":"ERROR","MESSAGE":"…"}</code></td><td>Nome inválido ou índice inexistente.</td></tr>
+  <tr><td>500</td><td><code>{"STATUS":"ERROR","MESSAGE":"…"}</code></td><td>Erro ao otimizar.</td></tr>
+</table>
+<div class="note">Em índices grandes (como <code>LILACS_Sas</code>) a operação pode demorar minutos e usar
+  temporariamente o dobro do espaço em disco. As buscas continuam funcionando enquanto ela roda.</div>
+
+<!-- ===================================================================== -->
+<h2 id="respostas">Respostas e erros</h2>
+<p>Toda resposta é JSON com <code>Content-Type: application/json</code> em UTF-8, e o código HTTP indica o resultado.
+  Os serviços de duplicados enviam também <code>Access-Control-Allow-Origin: *</code>, para poderem ser chamados por
+  páginas de outros sites.</p>
+<table>
+  <tr><th>HTTP</th><th>Significado</th><th>Exemplo</th></tr>
+  <tr><td>200 / 201</td><td>Sucesso</td><td><code>{"params":{…},"total":2,"result":[…]}</code></td></tr>
+  <tr><td>400</td><td>Requisição inválida: parâmetro ausente ou mal formado, campo fora do schema, schema inexistente</td>
+      <td><code>{"STATUS":"ERROR","MESSAGE":"Missing parameter: schema"}</code><br>
+          <code>{"STATUS":"ERROR","MESSAGE":"Parameters not in schema: cor. Allowed: author, dbase, …"}</code></td></tr>
+  <tr><td>404</td><td>Serviço, schema ou documento inexistente</td>
+      <td><code>{"error":"Unknown service: /xyz"}</code><br><code>{"error":"Unknown schema: Nao_Existe"}</code></td></tr>
+  <tr><td>405</td><td>Método HTTP errado para o serviço</td><td><code>{"error":"Use POST /DeDup2/services/duplicates …"}</code></td></tr>
+  <tr><td>409</td><td>Documento já existe (inclusão)</td><td><code>{"STATUS":"ALREADY EXISTS"}</code></td></tr>
+  <tr><td>415</td><td>Tipo de conteúdo errado (POST de duplicados)</td><td><code>{"STATUS":"ERROR","MESSAGE":"Content-Type must be application/x-www-form-urlencoded, got: application/json"}</code></td></tr>
+  <tr><td>500</td><td>Erro interno, ou índice indicado no schema inexistente</td><td><code>{"STATUS":"ERROR","MESSAGE":"…"}</code></td></tr>
+</table>
+
+<!-- ===================================================================== -->
+<h2 id="diferencas">Diferenças em relação ao DeDup antigo</h2>
+<p>Quem usava o DeDup antigo (<code>/DeDup/services</code>) deve observar:</p>
+<table>
+  <tr><th>Assunto</th><th>DeDup antigo</th><th>DeDup2</th></tr>
+  <tr><td>Endereço</td><td><code>/DeDup/services/…</code></td><td><code>/DeDup2/services/…</code></td></tr>
+  <tr><td>Códigos de erro</td><td>Erros respondidos com HTTP 200 e <code>{"ERROR": …}</code></td><td>Código HTTP adequado (400, 404, 405, 409, 415, 500) e <code>{"STATUS":"ERROR","MESSAGE":…}</code> ou <code>{"error":…}</code></td></tr>
+  <tr><td>Schemas e índices</td><td>Nomes próprios do serviço antigo</td><td>Nomes e campos dos arquivos <code>.cfg</code> do DeDup2; confira em <a href="#schemas">/schemas</a> e <a href="#schema">/schema/{schema}</a></td></tr>
+  <tr><td>Decisão</td><td>Apenas semelhança dos campos</td><td>Comparadores especializados (autores, números, páginas, URL, DOI) e heurísticas por base</td></tr>
+  <tr><td>Índice na busca e na inclusão</td><td>Parâmetro <code>database</code> (busca em um ou vários índices) e caminho <code>put/{database}/{schema}/{id}</code></td><td>O índice vem do schema: só <code>schema</code> na busca e <code>put/{schema}/{id}</code>. O parâmetro <code>database</code> é recusado (HTTP 400)</td></tr>
+  <tr><td>Parâmetro <code>token</code></td><td>Existia (não usado)</td><td>Removido</td></tr>
+  <tr><td>Exclusão</td><td><code>id*</code> excluía vários documentos</td><td>Só o <code>id</code> exato</td></tr>
+  <tr><td>Serviços não disponíveis</td><td><code>raw/duplicates</code>, <code>raw/put</code>, <code>putDocs</code>, <code>reset</code>, <code>test</code>, <code>schema/xml</code></td><td>—</td></tr>
+</table>
+
+<!-- ===================================================================== -->
+<h2 id="testar">Testar agora</h2>
+<p>Preencha os campos e clique em <em>Procurar duplicados</em>. A consulta é feita neste servidor, pelo serviço
+  <code>GET /get/duplicates</code>, e não altera nenhum dado.</p>
+<div class="tester">
+  <div class="row">
+    <div>
+      <label for="t-schema">Schema</label>
+      <select id="t-schema"></select>
+    </div>
+    <div>
+      <label for="t-db">Índice <span class="hint">(definido pelo schema)</span></label>
+      <input id="t-db" type="text" readonly>
+    </div>
+    <div>
+      <label for="t-qty">Quantidade</label>
+      <input id="t-qty" type="number" min="1" value="10">
+    </div>
+  </div>
+  <div class="fields" id="t-fields"></div>
+  <button id="t-run" type="button">Procurar duplicados</button>
+  <button id="t-clear" type="button" class="secondary">Limpar</button>
+  <p id="tester-url"></p>
+  <pre id="t-out"><code>O resultado aparecerá aqui.</code></pre>
+</div>
+
+<h3 id="testar-consultas">Consultar schemas e índices</h3>
+<p>Mostra o resultado dos serviços <code>GET /schemas</code>, <code>GET /indexes</code> e
+  <code>GET /schema/{schema}</code>. Também não altera nenhum dado.</p>
+<div class="tester">
+  <button id="c-schemas" type="button">Listar schemas</button>
+  <button id="c-indexes" type="button">Listar índices</button>
+  <div class="row">
+    <div>
+      <label for="c-schema">Schema</label>
+      <select id="c-schema"></select>
+    </div>
+  </div>
+  <button id="c-show" type="button">Mostrar schema</button>
+  <p id="c-url" class="tester-url"></p>
+  <pre id="c-out"><code>O resultado aparecerá aqui.</code></pre>
+</div>
+
+<footer>
+  DeDup2 – BIREME/OPAS/OMS. Esta página é servida pela própria aplicação de serviços
+  (<code>server.Services</code>).
+</footer>
+
+</main>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var base = "services/";
+  var schemaSel = document.getElementById("t-schema");
+  var dbSel = document.getElementById("t-db");
+  var fieldsBox = document.getElementById("t-fields");
+  var out = document.getElementById("t-out");
+  var urlInfo = document.getElementById("tester-url");
+  var searchField = "title";
+
+  function show(text) { out.textContent = text; }
+
+  function getJson(path) {
+    return fetch(base + path).then(function (resp) {
+      return resp.text().then(function (text) {
+        var body;
+        try { body = JSON.parse(text); } catch (e) { body = text; }
+        return { status: resp.status, body: body };
+      });
+    });
+  }
+
+  function fill(select, values) {
+    select.innerHTML = "";
+    values.forEach(function (value) {
+      var opt = document.createElement("option");
+      opt.value = value; opt.textContent = value;
+      select.appendChild(opt);
+    });
+  }
+
+  // Fields shown in the form: the finder search field, the comparator fields
+  // and the reporter otherFields. The server also accepts id and dbase, but
+  // they do not change the result, so they are left out.
+  function schemaFields(cfg) {
+    var finder = (cfg.finder && cfg.finder.lucene) || {};
+    var search = finder.searchField || "title";
+    var fields = [search];
+    function collect(section, key) {
+      (cfg[section] || []).forEach(function (element) {
+        Object.keys(element).forEach(function (k) {
+          var value = element[k] && element[k][key];
+          (Array.isArray(value) ? value : value ? [value] : []).forEach(function (f) {
+            if (fields.indexOf(f) < 0) fields.push(f);
+          });
+        });
+      });
+    }
+    collect("comparators", "fieldName");
+    collect("reporters", "otherFields");
+    fields = fields.filter(function (f) { return f !== "id" && f !== "dbase"; });
+    return { search: search, fields: fields, index: (finder.index || "").split("/").pop() };
+  }
+
+  function loadSchema() {
+    var name = schemaSel.value;
+    if (!name) return;
+    getJson("schema/" + encodeURIComponent(name)).then(function (r) {
+      if (r.status !== 200) { show(JSON.stringify(r.body, null, 2)); return; }
+      var info = schemaFields(r.body);
+      searchField = info.search;
+      fieldsBox.innerHTML = "";
+      info.fields.forEach(function (f) {
+        var wrap = document.createElement("div");
+        var label = document.createElement("label");
+        label.htmlFor = "f-" + f;
+        label.innerHTML = f + (f === info.search ? ' <span class="hint">(obrigatório)</span>'
+          : f === "author" || f === "electronic_address" ? ' <span class="hint">(vários: separe com //@//)</span>' : "");
+        var input = f === info.search ? document.createElement("textarea") : document.createElement("input");
+        input.id = "f-" + f; input.dataset.field = f;
+        if (f === info.search) input.rows = 2;
+        wrap.appendChild(label); wrap.appendChild(input);
+        fieldsBox.appendChild(wrap);
+      });
+      // The index comes from the schema; shown for information only.
+      dbSel.value = info.index;
+    });
+  }
+
+  function run() {
+    var params = new URLSearchParams();
+    if (!schemaSel.value) { show("Escolha um schema."); return; }
+    params.append("schema", schemaSel.value);
+    params.append("quantity", document.getElementById("t-qty").value || "10");
+    var hasSearch = false;
+    fieldsBox.querySelectorAll("[data-field]").forEach(function (input) {
+      var value = input.value.trim();
+      if (value) {
+        params.append(input.dataset.field, value);
+        if (input.dataset.field === searchField) hasSearch = true;
+      }
+    });
+    if (!hasSearch) { show("O campo " + searchField + " é obrigatório."); return; }
+    var path = "get/duplicates?" + params.toString();
+    urlInfo.textContent = "GET " + new URL(base + path, location.href).href;
+    show("Procurando…");
+    getJson(path).then(function (r) {
+      show("HTTP " + r.status + "\n\n" + (typeof r.body === "string" ? r.body : JSON.stringify(r.body, null, 2)));
+    }).catch(function (e) { show("Erro: " + e); });
+  }
+
+  document.getElementById("t-run").addEventListener("click", run);
+  document.getElementById("t-clear").addEventListener("click", function () {
+    fieldsBox.querySelectorAll("[data-field]").forEach(function (i) { i.value = ""; });
+    urlInfo.textContent = ""; show("O resultado aparecerá aqui.");
+  });
+  schemaSel.addEventListener("change", loadSchema);
+
+  getJson("schemas").then(function (r) {
+    var schemas = (r.body && r.body.schemas) || [];
+    fill(schemaSel, schemas);
+    var preferred = schemas.indexOf("LILACS_Sas_Seven") >= 0 ? "LILACS_Sas_Seven" : schemas[0];
+    if (preferred) { schemaSel.value = preferred; loadSchema(); }
+  }).catch(function (e) { show("Não foi possível ler os schemas: " + e); });
+})();
+</script>
+<script>
+// Read-only queries: list the schemas, list the indexes and show one schema.
+(function () {
+  "use strict";
+  var base = "services/";
+  var schemaSel = document.getElementById("c-schema");
+  var out = document.getElementById("c-out");
+  var urlInfo = document.getElementById("c-url");
+
+  function query(path) {
+    urlInfo.textContent = "GET " + new URL(base + path, location.href).href;
+    out.textContent = "Consultando…";
+    return fetch(base + path).then(function (resp) {
+      return resp.text().then(function (text) {
+        var body;
+        try { body = JSON.stringify(JSON.parse(text), null, 2); } catch (e) { body = text; }
+        out.textContent = "HTTP " + resp.status + "\n\n" + body;
+      });
+    }).catch(function (e) { out.textContent = "Erro: " + e; });
+  }
+
+  document.getElementById("c-schemas").addEventListener("click", function () { query("schemas"); });
+  document.getElementById("c-indexes").addEventListener("click", function () { query("indexes"); });
+  document.getElementById("c-show").addEventListener("click", function () {
+    if (!schemaSel.value) { out.textContent = "Escolha um schema."; return; }
+    query("schema/" + encodeURIComponent(schemaSel.value));
+  });
+
+  fetch(base + "schemas").then(function (resp) { return resp.json(); }).then(function (body) {
+    (body.schemas || []).forEach(function (name) {
+      var opt = document.createElement("option");
+      opt.value = name; opt.textContent = name;
+      schemaSel.appendChild(opt);
+    });
+  }).catch(function (e) { out.textContent = "Não foi possível ler os schemas: " + e; });
+})();
+</script>
+</body>
+</html>

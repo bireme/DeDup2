@@ -32,6 +32,13 @@ object Services:
     val context = ServletContextHandler(ServletContextHandler.NO_SESSIONS)
     context.setContextPath("/DeDup2")
     context.addServlet(ServletHolder(ServicesServlet(confDirectory, indexesDirectory)), "/services/*")
+    // Documentation page at the application root: "" maps /DeDup2/ exactly.
+    val indexPage = ServletHolder(ResourceServlet("/server/index.html", "text/html; charset=utf-8"))
+    context.addServlet(indexPage, "")
+    context.addServlet(indexPage, "/index.html")
+    context.addServlet(ServletHolder(ResourceServlet("/server/DeDup2.png", "image/png")), "/DeDup2.png")
+    // User manual, generated from doc/*.odt by bin/manual2html.py.
+    context.addServlet(ServletHolder(ResourceServlet("/server/manual.html", "text/html; charset=utf-8")), "/manual.html")
     jetty.setHandler(context)
 
     sys.addShutdownHook:
@@ -52,6 +59,30 @@ object Services:
         value.stripPrefix("--port=").toIntOption.filter(_ > 0).toRight("--port must be a positive integer")
       case _ => Left("usage: server.Services [--port=<port>]")
 
+/**
+ * Serves a classpath resource of the documentation page: the page itself
+ * (server/index.html) at /DeDup2/ and /DeDup2/index.html, its image
+ * (server/DeDup2.png) at /DeDup2/DeDup2.png and the user manual
+ * (server/manual.html) at /DeDup2/manual.html.
+ * @param resource classpath resource path
+ * @param contentType HTTP content type of the resource
+ */
+private final class ResourceServlet(resource: String,
+                                    contentType: String) extends HttpServlet:
+
+  /** Writes the resource, or 404 when it is missing. */
+  override def doGet(request: HttpServletRequest,
+                     response: HttpServletResponse): Unit =
+    Option(getClass.getResourceAsStream(resource)) match
+      case Some(stream) =>
+        val content: Array[Byte] = Using.resource(stream)(_.readAllBytes())
+        response.setStatus(HttpServletResponse.SC_OK)
+        response.setContentType(contentType)
+        response.setContentLength(content.length)
+        response.getOutputStream.write(content)
+      case None =>
+        response.sendError(HttpServletResponse.SC_NOT_FOUND, s"Missing resource $resource")
+
 private final class ServicesServlet(confDirectory: Path,
                                     indexesDirectory: Path) extends HttpServlet:
   private val ConfigExtension = ".cfg"
@@ -65,14 +96,14 @@ private final class ServicesServlet(confDirectory: Path,
   private val OccurrenceSeparator = "//@//"
   private val JsonContentType = "application/json"
   private val PutUsage =
-    s"Use POST /DeDup2/services/put/<database>/<schema>/<id> with Content-Type $JsonContentType"
+    s"Use POST /DeDup2/services/put/<schema>/<id> with Content-Type $JsonContentType"
   private val DuplicatesPath = "/get/duplicates"
   private val PostDuplicatesPath = "/duplicates"
   private val FormContentType = "application/x-www-form-urlencoded"
   private val DatabaseParameter = "database"
   private val SchemaParameter = "schema"
   private val QuantityParameter = "quantity"
-  private val ControlParameters = Set(DatabaseParameter, SchemaParameter, QuantityParameter)
+  private val ControlParameters = Set(SchemaParameter, QuantityParameter)
   private val DefaultQuantity = 10
   private val DefaultMaxDocs = 1000
   private val indexLock = new Object
@@ -117,7 +148,10 @@ private final class ServicesServlet(confDirectory: Path,
         writeJson(response, HttpServletResponse.SC_NOT_FOUND, errorJson(s"Unknown service: $other"))
 
   /**
-   * Lists the configuration files available in the conf directory.
+   * Lists the configuration files available in the conf directory. Only
+   * files directly in it are listed: the self-check schemas in conf/self are
+   * not services schemas, and a schema name cannot hold a '/', so they are
+   * not reachable by the other services either.
    * @return sorted configuration names without the .cfg extension
    */
   private def schemas(): Try[Seq[String]] =
@@ -284,17 +318,19 @@ private final class ServicesServlet(confDirectory: Path,
    * resulting STATUS.
    * @param request HTTP request whose body is a JSON object with the document fields
    * @param response HTTP response
-   * @param arguments request path after /put/, in the form <database>/<schema>/<id>
+   * The document goes into the index named in the schema
+   * (finder.lucene.index).
+   * @param arguments request path after /put/, in the form <schema>/<id>
    */
   private def writePut(request: HttpServletRequest,
                        response: HttpServletResponse,
                        arguments: String): Unit =
     val result: Try[Boolean] =
       for
-        (indexName, schemaName, id) <- putArguments(arguments)
+        (schemaName, id) <- putArguments(arguments)
         _ <- requireJsonContent(request)
-        path <- requestIndexPath(indexName)
         schema <- schemaFields(schemaName)
+        path <- schemaIndexPath(schemaName, schema)
         body <- Try(Json.parse(request.getInputStream)).recoverWith:
           case error => Failure(RequestError(s"Invalid JSON body: ${error.getMessage}"))
         fields <- documentFields(body, id, schema)
@@ -318,7 +354,23 @@ private final class ServicesServlet(confDirectory: Path,
       case error: IllegalArgumentException => Failure(RequestError(error.getMessage.stripPrefix("requirement failed: ")))
 
   /**
-   * Candidate document found in one of the requested indexes.
+   * Resolves the index named in the schema (finder.lucene.index) inside the
+   * indexes directory, using only its directory name ("indexes/LILACS_Sas"
+   * becomes LILACS_Sas). A missing index is a server configuration error
+   * (HTTP 500), not a client error.
+   * @param schemaName configuration name, used in the error message
+   * @param schema fields and index of the schema
+   * @return index path
+   */
+  private def schemaIndexPath(schemaName: String,
+                              schema: SchemaFields): Try[Path] =
+    indexPath(schema.indexName).recoverWith:
+      case error: IllegalArgumentException =>
+        Failure(IllegalStateException(
+          s"Schema $schemaName points to index ${schema.indexName}: ${error.getMessage.stripPrefix("requirement failed: ")}"))
+
+  /**
+   * Candidate document found in the schema index.
    * @param database index where the document was found
    * @param found document with its Lucene score and search field similarity
    */
@@ -326,17 +378,17 @@ private final class ServicesServlet(confDirectory: Path,
                                      found: ScoredDocument)
 
   /**
-   * Finds the documents of the requested indexes that are duplicated or very
+   * Finds the documents of the schema index that are duplicated or very
    * similar to the document described by the query parameters.
    *
    * Serves both GET /get/duplicates (query string) and POST /duplicates
-   * (application/x-www-form-urlencoded body), with the same parameters and
-   * response as the legacy DeDup services.
+   * (application/x-www-form-urlencoded body), with the same response as the
+   * legacy DeDup services.
    *
-   * Parameters: database (repeatable, and a value may hold several indexes
-   * separated by //@//), schema, quantity (default 10) and the document
-   * fields defined in the schema; the
-   * schema search field is required. Candidates are those accepted by the
+   * Parameters: schema, quantity (default 10) and the document fields defined
+   * in the schema; the schema search field is required. The index is the one
+   * named in the schema (finder.lucene.index); the legacy database parameter
+   * is rejected. Candidates are those accepted by the
    * schema finder (minSimilarity, auxQuery, maxDocs) and, when the schema
    * defines a heuristic, by that heuristic. They are sorted by similarity and
    * Lucene score, and the first quantity ones are returned.
@@ -353,16 +405,14 @@ private final class ServicesServlet(confDirectory: Path,
       request.getParameterMap.asScala.toSeq.map((name, values) => name -> values.toSeq)
     val result: Try[Seq[Duplicate]] =
       for
-        databases <- parameterValues(parameters, DatabaseParameter)
-          .map(_.flatMap(_.split(java.util.regex.Pattern.quote(OccurrenceSeparator))).map(_.trim).filter(_.nonEmpty).distinct)
+        _ <- rejectDatabaseParameter(parameters)
         schemaName <- singleParameter(parameters, SchemaParameter)
         quantity <- quantityParameter(parameters)
         schema <- schemaFields(schemaName)
-        paths <- databases.foldLeft(Try(Seq.empty[(String, Path)])): (acc, name) =>
-          acc.flatMap(seq => requestIndexPath(name).map(path => seq :+ (name -> path)))
         document <- queryDocument(parameters, schema)
+        path <- schemaIndexPath(schemaName, schema)
         config <- ConfMain.parseSearchConfig(confDirectory.resolve(schemaName + ConfigExtension).toFile)
-        duplicates <- findDuplicates(paths, config, document)
+        duplicates <- findDuplicates(Seq(schema.indexName -> path), config, document)
       yield duplicates
         .sortBy(duplicate => (-duplicate.found.similarity, -duplicate.found.score))
         .take(quantity)
@@ -380,6 +430,15 @@ private final class ServicesServlet(confDirectory: Path,
         Console.err.println(s"Services/$service?${Option(request.getQueryString).getOrElse("")}: ${error.getMessage}")
         writeJson(response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
                   Json.obj("STATUS" -> "ERROR", "MESSAGE" -> Option(error.getMessage).getOrElse(error.toString)))
+
+  /**
+   * Rejects the legacy database parameter: the index now comes from the
+   * schema, and silently ignoring it could hide a wrong client call.
+   */
+  private def rejectDatabaseParameter(parameters: Seq[(String, Seq[String])]): Try[Unit] =
+    if parameters.exists(_._1 == DatabaseParameter) then
+      Failure(RequestError(s"Parameter $DatabaseParameter is no longer accepted: the index is the one named in the schema"))
+    else Success(())
 
   /** Reads the non-empty values of a required, possibly repeated, parameter. */
   private def parameterValues(parameters: Seq[(String, Seq[String])],
@@ -405,7 +464,7 @@ private final class ServicesServlet(confDirectory: Path,
   /**
    * Builds the document to be compared from the field parameters.
    *
-   * Every parameter other than database, schema and quantity must be a field
+   * Every parameter other than schema and quantity must be a field
    * of the schema. A value may hold several occurrences separated by //@//.
    *
    * @param parameters request parameters
@@ -493,12 +552,12 @@ private final class ServicesServlet(confDirectory: Path,
     val order = duplicate.found.document.fields.map(_._1).distinct.filter(fields.contains)
     JsObject(header.map((name, value) => name -> JsString(value)) ++ order.map(name => name -> occurrencesJson(fields(name))))
 
-  /** Splits the put request path into index, schema and document id. */
-  private def putArguments(arguments: String): Try[(String, String, String)] =
-    arguments.split("/", 3) match
-      case Array(indexName, schemaName, id) if indexName.nonEmpty && schemaName.nonEmpty && id.trim.nonEmpty =>
-        Success((indexName, schemaName, id.trim))
-      case _ => Failure(RequestError(s"Invalid put request, expected put/<database>/<schema>/<id>: $arguments"))
+  /** Splits the put request path into schema and document id. */
+  private def putArguments(arguments: String): Try[(String, String)] =
+    arguments.split("/", 2) match
+      case Array(schemaName, id) if schemaName.nonEmpty && id.trim.nonEmpty && !id.contains('/') =>
+        Success((schemaName, id.trim))
+      case _ => Failure(RequestError(s"Invalid put request, expected put/<schema>/<id>: $arguments"))
 
   /** Accepts only JSON request bodies. */
   private def requireJsonContent(request: HttpServletRequest): Try[Unit] =
@@ -510,15 +569,18 @@ private final class ServicesServlet(confDirectory: Path,
    * Fields accepted by a schema.
    * @param searchField indexed field, required in every document
    * @param allowed every field the schema accepts
+   * @param indexName directory name of the schema index (finder.lucene.index)
    */
   private final case class SchemaFields(searchField: String,
-                                        allowed: Set[String])
+                                        allowed: Set[String],
+                                        indexName: String)
 
   /**
-   * Reads the fields accepted by conf/<schemaName>.cfg: the finder search
-   * field, the comparator fields, the reporter otherFields, dbase and id.
+   * Reads the fields accepted by conf/<schemaName>.cfg (the finder search
+   * field, the comparator fields, the reporter otherFields, dbase and id)
+   * and the directory name of its finder.lucene.index.
    * @param schemaName configuration name without the .cfg extension
-   * @return fields accepted by the schema
+   * @return fields and index of the schema
    */
   private def schemaFields(schemaName: String): Try[SchemaFields] =
     val baseDirectory = confDirectory.toAbsolutePath.normalize
@@ -532,6 +594,9 @@ private final class ServicesServlet(confDirectory: Path,
         val json = Json.parse(Files.readString(configFile, StandardCharsets.UTF_8))
         val searchField = (json \ "finder" \ "lucene" \ "searchField").asOpt[String].filter(_.nonEmpty)
           .getOrElse(throw IllegalStateException(s"Schema $schemaName has no finder.lucene.searchField"))
+        val indexName = (json \ "finder" \ "lucene" \ "index").asOpt[String].map(_.trim).filter(_.nonEmpty)
+          .flatMap(index => Option(Paths.get(index).getFileName)).map(_.toString)
+          .getOrElse(throw IllegalStateException(s"Schema $schemaName has no finder.lucene.index"))
         def elementValues(section: String, key: String): Seq[String] =
           (json \ section).asOpt[JsArray].toSeq.flatMap(_.value).flatMap:
             case element: JsObject => element.values.toSeq.flatMap: specification =>
@@ -539,7 +604,7 @@ private final class ServicesServlet(confDirectory: Path,
             case _ => Seq.empty
         val allowed = Set(IdField, DbaseField, searchField) ++
           elementValues("comparators", "fieldName") ++ elementValues("reporters", "otherFields")
-        SchemaFields(searchField, allowed)
+        SchemaFields(searchField, allowed, indexName)
 
   /**
    * Validates the JSON body against the schema and converts it into field values.

@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeDup2 – Manual do usuário</title>
+<!-- Generated from "doc/DeDup2 -  Manual do usuário.odt". Edit the .odt and convert it again. -->
+<style>
+  :root {
+    --fg: #1f2933; --muted: #52606d; --line: #d9e2ec; --bg: #ffffff; --soft: #f5f7fa;
+    --accent: #0b5cad; --accent-soft: #e6f0fa; --warn: #a15c00; --warn-soft: #fff4e0;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; font: 16px/1.6 "Liberation Sans", Arial, Helvetica, sans-serif; color: var(--fg); background: var(--bg); }
+  header { background: var(--accent); color: #fff; padding: 20px 24px; display: flex; align-items: center; gap: 20px; }
+  header h1 { margin: 0 0 6px; font-size: 28px; }
+  header p { margin: 0; opacity: .9; }
+  header .logo { flex: 0 0 auto; width: 96px; height: 96px; padding: 8px; border-radius: 50%;
+                 background: #fff; box-shadow: 0 2px 10px rgba(0, 0, 0, .25); }
+  header .back { margin-left: auto; color: #fff; border: 1px solid rgba(255, 255, 255, .7); border-radius: 4px;
+                 padding: 6px 12px; text-decoration: none; font-size: 14px; white-space: nowrap; }
+  header .back:hover { background: rgba(255, 255, 255, .15); }
+  @media (max-width: 600px) { header { flex-wrap: wrap; } header .logo { width: 64px; height: 64px; padding: 5px; } }
+  .layout { display: flex; max-width: 1200px; margin: 0 auto; }
+  nav { flex: 0 0 260px; padding: 24px 16px; position: sticky; top: 0; align-self: flex-start; max-height: 100vh; overflow-y: auto; }
+  nav a { display: block; color: var(--muted); text-decoration: none; padding: 3px 8px; border-radius: 4px; font-size: 14px; }
+  nav a.l1 { font-weight: bold; color: var(--fg); margin-top: 8px; }
+  nav a.l2 { padding-left: 20px; font-size: 13px; }
+  nav a:hover { background: var(--soft); color: var(--accent); }
+  main { flex: 1; min-width: 0; padding: 8px 24px 64px; }
+  h2 { margin-top: 40px; padding-bottom: 6px; border-bottom: 2px solid var(--line); }
+  h3 { margin-top: 32px; color: var(--accent); }
+  h4 { margin-top: 24px; }
+  code, pre { font-family: "Liberation Mono", Consolas, monospace; font-size: 14px; }
+  code { background: var(--soft); padding: 1px 5px; border-radius: 3px; }
+  pre { background: #1f2933; color: #e4e7eb; padding: 14px 16px; border-radius: 6px; overflow-x: auto; line-height: 1.45; }
+  pre code { background: none; padding: 0; color: inherit; }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 15px; }
+  th, td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--soft); }
+  tr:nth-child(even) td { background: #fbfcfd; }
+  li { margin: 4px 0; }
+  .version { color: var(--muted); font-style: italic; }
+  .note { background: var(--accent-soft); border-left: 4px solid var(--accent); padding: 10px 14px; border-radius: 4px; margin: 14px 0; }
+  .warn { background: var(--warn-soft); border-left: 4px solid var(--warn); padding: 10px 14px; border-radius: 4px; margin: 14px 0; }
+  .top { position: fixed; right: 18px; bottom: 18px; background: var(--accent); color: #fff; text-decoration: none;
+          border-radius: 50%; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center;
+          box-shadow: 0 2px 8px rgba(0, 0, 0, .25); font-size: 20px; }
+  footer { color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); margin-top: 48px; padding-top: 12px; }
+  @media (max-width: 860px) { .layout { display: block; } nav { position: static; max-height: none; } }
+  @media print { nav, .top, header .back { display: none; } header { background: none; color: var(--fg); } pre { white-space: pre-wrap; } }
+</style>
+</head>
+<body id="inicio">
+<header>
+  <img class="logo" src="DeDup2.png" alt="DeDup2: documento comparado com sua imagem no espelho">
+  <div>
+    <h1>DeDup2 – Manual do usuário</h1>
+    <p>Versão do software: 1.14.0 · Atualizado em dezembro de 2026</p>
+  </div>
+  <a class="back" href="./">Documentação dos serviços</a>
+</header>
+
+<div class="layout">
+<nav>
+  <a class="l1" href="#1-o-que-e-o-dedup2">1. O que é o DeDup2</a>
+  <a class="l1" href="#2-conceitos-que-aparecem-no-manual">2. Conceitos que aparecem no manual</a>
+  <a class="l1" href="#3-como-o-sistema-funciona">3. Como o sistema funciona</a>
+  <a class="l1" href="#4-organizacao-das-pastas-do-projeto">4. Organização das pastas do projeto</a>
+  <a class="l1" href="#5-credenciais-de-acesso-ao-mysql">5. Credenciais de acesso ao MySQL</a>
+  <a class="l1" href="#6-o-arquivo-de-configuracao-cfg">6. O arquivo de configuração (.cfg)</a>
+  <a class="l2" href="#6-1-producer-de-onde-vem-os-registros">6.1 producer – de onde vêm os registros</a>
+  <a class="l2" href="#6-2-selfcheckduplicated-arquivos-de-trabalho">6.2 selfCheckDuplicated – arquivos de trabalho</a>
+  <a class="l2" href="#6-3-finder-como-encontrar-os-candidatos">6.3 finder – como encontrar os candidatos</a>
+  <a class="l2" href="#6-4-comparators-como-comparar-cada-campo">6.4 comparators – como comparar cada campo</a>
+  <a class="l2" href="#6-5-heuristic-as-regras-de-decisao">6.5 heuristic – as regras de decisão</a>
+  <a class="l2" href="#6-6-reporters-onde-gravar-os-resultados">6.6 reporters – onde gravar os resultados</a>
+  <a class="l1" href="#7-programas-de-linha-de-comando">7. Programas de linha de comando</a>
+  <a class="l2" href="#7-1-selfcheckduplicated-duplicados-dentro-de-uma-base">7.1 SelfCheckDuplicated – duplicados dentro de uma base</a>
+  <a class="l2" href="#7-2-similardocs-registros-contra-um-indice-existente">7.2 SimilarDocs – registros contra um índice existente</a>
+  <a class="l2" href="#7-3-geracao-de-csv-e-de-indices-a-partir-do-mysql">7.3 Geração de CSV e de índices a partir do MySQL</a>
+  <a class="l2" href="#7-4-csv2lucene-cria-um-indice-a-partir-de-um-csv">7.4 CSV2Lucene – cria um índice a partir de um CSV</a>
+  <a class="l2" href="#7-5-ferramentas-auxiliares">7.5 Ferramentas auxiliares</a>
+  <a class="l1" href="#8-servico-web-api">8. Serviço web (API)</a>
+  <a class="l2" href="#8-1-iniciar-e-parar">8.1 Iniciar e parar</a>
+  <a class="l2" href="#8-2-resumo-das-funcoes">8.2 Resumo das funções</a>
+  <a class="l2" href="#8-3-consultar-schemas-e-indices">8.3 Consultar schemas e índices</a>
+  <a class="l2" href="#8-4-procurar-duplicados-get-get-duplicates-e-post-duplicates">8.4 Procurar duplicados (GET /get/duplicates e POST /duplicates)</a>
+  <a class="l2" href="#8-5-incluir-um-registro-post-put">8.5 Incluir um registro (POST /put)</a>
+  <a class="l2" href="#8-6-apagar-um-registro-get-delete">8.6 Apagar um registro (GET /delete)</a>
+  <a class="l2" href="#8-7-otimizar-um-indice-get-optimize">8.7 Otimizar um índice (GET /optimize)</a>
+  <a class="l1" href="#9-pagina-web-de-documentacao">9. Página web de documentação</a>
+  <a class="l1" href="#10-para-quem-usava-o-dedup-antigo">10. Para quem usava o DeDup antigo</a>
+  <a class="l1" href="#11-duvidas-e-problemas-comuns">11. Dúvidas e problemas comuns</a>
+</nav>
+
+<main>
+<h2 id="1-o-que-e-o-dedup2">1. O que é o DeDup2</h2>
+<p>O DeDup2 é o sistema da BIREME/OPAS/OMS que procura <strong>registros duplicados</strong> nas bases de dados bibliográficas, isto é, registros diferentes que descrevem o mesmo documento (o mesmo artigo, a mesma monografia, o mesmo site etc.).</p>
+<p>Ele é a segunda versão do DeDup. A diferença principal é a forma de decidir se dois registros são duplicados:</p>
+<ol>
+<li>Primeiro o sistema encontra os registros com um campo principal muito parecido (normalmente o <strong>título</strong>).</li>
+<li>Depois compara, um a um, os demais campos (revista, volume, fascículo, autores, páginas, URL, DOI…) e diz, para cada campo, se os valores são parecidos, diferentes ou se não é possível comparar.</li>
+<li>Por fim aplica uma <strong>heurística</strong>, que é um conjunto de regras próprio de cada base, para decidir se o par é duplicado. As regras podem ser ajustadas sem mudar o resto do sistema.</li>
+</ol>
+<p>O resultado mostra, além da decisão, a similaridade de cada campo. Assim quem analisa os resultados consegue entender por que um par foi considerado duplicado.</p>
+<p>As bases tratadas atualmente são:</p>
+<table>
+<tr><th>Base</th><th>Conteúdo</th></tr>
+<tr><td>LILACS_Sas</td><td>LILACS – artigos de periódicos (analíticas de série)</td></tr>
+<tr><td>LILACS_Sas_Source</td><td>LILACS – fascículos/fontes de periódicos</td></tr>
+<tr><td>LILACS_MNT</td><td>LILACS – monografias</td></tr>
+<tr><td>LILACS_MNTam</td><td>LILACS – capítulos/analíticas de monografias</td></tr>
+<tr><td>LIS</td><td>LIS – Localizador de Informação em Saúde (sites)</td></tr>
+<tr><td>DIREV</td><td>DIREV – Diretório de eventos</td></tr>
+</table>
+<p>O DeDup2 pode ser usado de três formas:</p>
+<ol>
+<li><strong>Programas de linha de comando</strong> (pasta <code>bin</code>): processam uma base inteira e geram relatórios com todos os pares duplicados. É o uso mais comum.</li>
+<li><strong>Serviço web (API)</strong>: permite que outros sistemas perguntem, para um registro, se já existe algum duplicado; também permite incluir, apagar e otimizar registros do índice.</li>
+<li>Página web de documentação: explica a API e tem formulários para testá-la (procurar duplicados, listar e ver schemas e índices). É servida pelo próprio serviço web.</li>
+</ol>
+<h2 id="2-conceitos-que-aparecem-no-manual">2. Conceitos que aparecem no manual</h2>
+<table>
+<tr><th>Termo</th><th>Significado</th></tr>
+<tr><td>Registro ou documento</td><td>Um item da base (um artigo, um site…). Cada registro tem um identificador (<code>id</code>) e o nome da base de origem (<code>dbase</code>).</td></tr>
+<tr><td>Campo</td><td>Uma informação do registro: <code>title</code>, <code>author</code>, <code>pages</code> etc.</td></tr>
+<tr><td>Ocorrência</td><td>Um campo pode ter vários valores (por exemplo, vários autores ou o título em vários idiomas). Os valores são separados pela sequência <code>//@//</code>. Exemplo: <code>Silva, Ana//@//Souza, João</code>.</td></tr>
+<tr><td>Índice Lucene</td><td>Uma cópia dos registros organizada para busca rápida (pasta <code>indexes</code>). Só um campo é “pesquisável” (o campo de busca); os outros ficam apenas guardados para comparação.</td></tr>
+<tr><td>Campo de busca</td><td>O campo usado para encontrar os candidatos a duplicado, normalmente o título (<code>searchField</code>).</td></tr>
+<tr><td>Similaridade</td><td>Um número de 0 a 1 que diz o quanto dois valores se parecem. 1 = iguais, 0 = nada em comum.</td></tr>
+<tr><td>Comparador</td><td>A regra usada para comparar um campo (igualdade exata, números, autores, URLs, DOI…).</td></tr>
+<tr><td>Status da comparação</td><td>O resultado de um comparador: <strong>yes</strong> (parecidos), <strong>no</strong> (diferentes) ou <strong>undefined</strong> (indefinido: um dos registros não tem o campo, ou o valor é inválido).</td></tr>
+<tr><td>Heurística</td><td>As regras que usam os status dos comparadores para decidir se o par é duplicado. Cada base tem a sua.</td></tr>
+<tr><td>Produtor (producer)</td><td>De onde vêm os registros a verificar: banco MySQL (FI-Admin), arquivo CSV, índice Lucene, arquivo JSON ou MongoDB.</td></tr>
+<tr><td>Relatório (reporter)</td><td>Para onde vão os pares encontrados: arquivo texto separado por <code>|</code>, arquivo JSON, tela, MongoDB ou outro índice Lucene.</td></tr>
+<tr><td>Schema / arquivo de configuração</td><td>Arquivo .cfg (formato JSON) que descreve tudo isso para uma base. Na API ele é chamado de schema. Os da pasta conf são usados pela API; os da verificação de cada base ficam em conf/self.</td></tr>
+</table>
+<h2 id="3-como-o-sistema-funciona">3. Como o sistema funciona</h2>
+<p>Para cada registro de entrada o DeDup2 faz sempre os mesmos passos:</p>
+<ol>
+<li><strong>Lê o registro</strong> a partir do produtor configurado.</li>
+<li><strong>Procura candidatos</strong> no índice Lucene: registros cujo campo de busca (o título) tem similaridade igual ou maior que <code>minSimilarity</code> (por exemplo, 0,85). Para cada registro são considerados no máximo <code>maxDocs</code> candidatos.</li>
+<li><strong>Compara os outros campos</strong> de cada candidato com os comparadores configurados. Cada campo recebe yes, no ou undefined, e uma similaridade.</li>
+<li><strong>Aplica a heurística</strong> da base. Só os pares aprovados por ela são considerados duplicados.</li>
+<li><strong>Grava o resultado</strong> nos relatórios configurados. Cada relatório pode exigir um número mínimo de campos parecidos (<code>minTrue</code>) para gravar o par.</li>
+</ol>
+<div class="note">Importante: o título só serve para encontrar candidatos. Dois registros com o mesmo título não são automaticamente duplicados; quem decide é a heurística, olhando os outros campos.</div>
+<p>Há dois tipos de verificação:</p>
+<ol>
+<li><strong>Duplicados dentro da própria base</strong> (programa <code>SelfCheckDuplicated</code>): todos os registros da base são comparados com todos os outros. O par de um registro com ele mesmo é ignorado. É o uso principal.</li>
+<li><strong>Duplicados entre um conjunto de registros e uma base</strong> (programa <code>SimilarDocs</code> ou a API): os registros de entrada são procurados em um índice já existente.</li>
+</ol>
+<h2 id="4-organizacao-das-pastas-do-projeto">4. Organização das pastas do projeto</h2>
+<p>O projeto fica em <code>/home/javaapps/sbt-projects/DeDup2</code>. As pastas que interessam ao usuário são:</p>
+<table>
+<tr><th>Pasta</th><th>Conteúdo</th></tr>
+<tr><td><code>bin</code></td><td>Scripts para executar os programas e iniciar/parar os serviços.</td></tr>
+<tr><td><code>conf</code></td><td>Arquivos de configuração usados pela API (*.cfg), a subpasta self com as configurações da verificação de cada base (*_self.cfg), o arquivo de credenciais e o mapeamento de campos JSON (jsonFields.txt).</td></tr>
+<tr><td><code>sqls</code></td><td>Consultas SQL que extraem os registros do FI-Admin (MySQL).</td></tr>
+<tr><td><code>csv</code></td><td>Arquivos CSV gerados a partir do MySQL.</td></tr>
+<tr><td><code>indexes</code></td><td>Índices Lucene, um por base. Também são os índices usados pela API.</td></tr>
+<tr><td><code>selfCheck</code></td><td>Relatórios de duplicados gerados pelo <code>SelfCheckDuplicated</code>, uma subpasta por base.</td></tr>
+<tr><td><code>server</code></td><td>Arquivos de log e de controle dos serviços (services.log e services.pid).</td></tr>
+<tr><td><code>doc</code></td><td>Documentação, incluindo este manual.</td></tr>
+</table>
+<h2 id="5-credenciais-de-acesso-ao-mysql">5. Credenciais de acesso ao MySQL</h2>
+<p>Usuário e senha do banco <strong>não ficam nos arquivos de configuração</strong>. Eles ficam no arquivo <code>conf/credenciais.txt</code>, organizado por perfis. Cada configuração indica apenas o nome do perfil, no item <code>credentials</code> (por exemplo, <code>"credentials": "fiadmin"</code>).</p>
+<p>Formato do arquivo (um modelo está em <code>conf/credenciais.txt.example</code>):</p>
+<pre><code>fiadmin.user=&lt;usuário&gt;
+fiadmin.pswd=&lt;senha&gt;</code></pre>
+<ol>
+<li>O arquivo deve poder ser lido apenas pelo dono: <code>chmod 600 conf/credenciais.txt</code>.</li>
+<li>Ele <strong>não deve ser colocado no git</strong> nem enviado por e-mail.</li>
+<li>Se a senha tiver o caractere <code>\</code>, escreva <code>\\</code>.</li>
+<li>Outro arquivo pode ser usado com a variável de ambiente <code>DEDUP_CREDENTIALS</code> ou com a opção Java <code>-Ddedup.credentials=&lt;caminho&gt;</code>.</li>
+<li>Os programas aceitam <code>-mySqlUser</code> e <code>-mySqlPassword</code> na linha de comando, mas isso não é recomendado: a senha fica visível na lista de processos e no histórico do terminal.</li>
+</ol>
+<p>O serviço web nunca mostra o usuário, a senha nem o nome do perfil de credenciais.</p>
+<h2 id="6-o-arquivo-de-configuracao-cfg">6. O arquivo de configuração (.cfg)</h2>
+<p>Cada base tem um ou mais arquivos .cfg, escritos em JSON. Os da verificação de cada base (programa SelfCheckDuplicated, terminados em _self) ficam na pasta conf/self. Os usados pela API e pelo SimilarDocs ficam na pasta conf; na API, o nome do arquivo sem o .cfg é o schema. Os arquivos existentes são:</p>
+<table>
+<tr><th>Arquivo</th><th>Uso</th></tr>
+<tr><td><code>self/LILACS_Sas_Seven_self.cfg</code></td><td>Duplicados da LILACS_Sas (heurística padrão).</td></tr>
+<tr><td><code>self/LILACS_Sas_Seven_strong_self.cfg</code></td><td>Duplicados da LILACS_Sas com a heurística rigorosa.</td></tr>
+<tr><td><code>LILACS_Sas_Seven.cfg</code></td><td>Comparação de registros contra o índice LILACS_Sas (heurística rigorosa).</td></tr>
+<tr><td><code>LILACS_Sas_Three.cfg</code></td><td>Comparação de registros contra o índice LILACS_Sas usando só título, revista e ano (heurística LilacsSasHeuristicThree).</td></tr>
+<tr><td><code>self/LILACS_Sas_Source_Five_self.cfg</code></td><td>Duplicados da LILACS_Sas_Source.</td></tr>
+<tr><td><code>self/LILACS_MNT_Six_self.cfg</code></td><td>Duplicados da LILACS_MNT.</td></tr>
+<tr><td><code>self/LILACS_MNTam_Five_self.cfg</code></td><td>Duplicados da LILACS_MNTam.</td></tr>
+<tr><td><code>self/LIS_Two_self.cfg</code></td><td>Duplicados da LIS.</td></tr>
+<tr><td><code>self/DIREV_Three_self.cfg</code></td><td>Duplicados da DIREV.</td></tr>
+</table>
+<p>Um arquivo de configuração tem as seções abaixo. Exemplo simplificado (LIS):</p>
+<pre><code>{
+ "producer": {
+   "mysql": {
+     "host": "osmio11.bireme.br", "port": 6612, "dbnm": "fi_admin",
+     "credentials": "fiadmin",
+     "sqlfs": ["sqls/LIS.sql"],
+     "splitDocumentField": "title",
+     "jsonFieldFile": "conf/jsonFields.txt"
+   }
+ },
+ "selfCheckDuplicated": {
+   "outCsvFile": "csv/LIS_Two.csv",
+   "index": "indexes/LIS_Two",
+   "encoding": "utf-8"
+ },
+ "finder": {
+   "lucene": {
+     "index": "indexes/LIS_Two", "searchField": "title", "minSimilarity": 0.9
+   }
+ },
+ "comparators": [
+   { "exact": { "fieldName": "link", "normalize": true } }
+ ],
+ "heuristic": "LisHeuristic",
+ "reporters": [
+   { "pipe": { "file": "selfCheck/LIS/LIS_Two.txt", "encoding": "utf-8",
+               "recordSeparator": "|", "putHeader": true, "minTrue": 2 } }
+ ]
+}</code></pre>
+<div class="warn">Atenção: em JSON cada comparador e cada relatório fica entre chaves, dentro de uma lista (<code>[ {…}, {…} ]</code>). Uma vírgula a mais ou a menos impede o arquivo de ser lido.</div>
+<h3 id="6-1-producer-de-onde-vem-os-registros">6.1 producer – de onde vêm os registros</h3>
+<p>Indica a origem dos registros a verificar. Use <strong>um</strong> dos tipos abaixo.</p>
+<h4 id="mysql-banco-fi-admin">mysql (banco FI-Admin)</h4>
+<table>
+<tr><th>Item</th><th>Obrigatório</th><th>Descrição</th></tr>
+<tr><td><code>host</code>, <code>port</code></td><td>host sim; port não (3306)</td><td>Servidor MySQL.</td></tr>
+<tr><td><code>dbnm</code></td><td>sim</td><td>Nome do banco (por exemplo, <code>fi_admin</code>).</td></tr>
+<tr><td><code>credentials</code></td><td>sim*</td><td>Perfil do arquivo de credenciais (seção 5).</td></tr>
+<tr><td><code>sqlfs</code></td><td>sim</td><td>Lista de arquivos SQL executados em sequência; os resultados são somados.</td></tr>
+<tr><td><code>jsonFieldFile</code></td><td>não</td><td>Arquivo que diz como extrair campos que o FI-Admin guarda em JSON (por exemplo, <code>title</code> e <code>author</code>). O padrão do projeto é <code>conf/jsonFields.txt</code>.</td></tr>
+<tr><td><code>splitDocumentField</code></td><td>não</td><td>Campo com várias ocorrências que deve gerar um registro para cada ocorrência. Usado com <code>title</code> para comparar cada idioma do título separadamente.</td></tr>
+<tr><td><code>sqlEncoding</code></td><td>não</td><td>Codificação dos arquivos SQL (padrão <code>utf-8</code>).</td></tr>
+<tr><td><code>repetitiveFields</code>, <code>repetitiveSep</code></td><td>não</td><td>Campos repetitivos e o separador usado neles.</td></tr>
+</table>
+<p>* Em vez de <code>credentials</code> é possível usar <code>user</code> e <code>pswd</code>, mas isso deixa a senha no arquivo e não deve ser feito.</p>
+<h4 id="csv-arquivo-texto">csv (arquivo texto)</h4>
+<table>
+<tr><th>Item</th><th>Obrigatório</th><th>Descrição</th></tr>
+<tr><td><code>file</code></td><td>sim</td><td>Caminho do arquivo CSV.</td></tr>
+<tr><td><code>schema</code></td><td>sim</td><td>Diz qual coluna é qual campo, no formato <code>0=dbase,1=id,2=title,…</code> (a primeira coluna é a 0). Também aceita <code>file=&lt;caminho&gt;</code> com um par <code>posição=campo</code> por linha.</td></tr>
+<tr><td><code>hasHeader</code></td><td>não</td><td><code>true</code> se a primeira linha tem os nomes das colunas (padrão <code>false</code>).</td></tr>
+<tr><td><code>fieldSeparator</code></td><td>não</td><td>Separador de colunas (padrão <code>|</code>).</td></tr>
+<tr><td><code>encoding</code></td><td>não</td><td>Codificação do arquivo (padrão <code>utf-8</code>).</td></tr>
+</table>
+<h4 id="lucene-json-e-mongodb">lucene, json e mongoDB</h4>
+<ol>
+<li><strong>lucene</strong>: lê registros de outro índice. Itens: <code>index</code> (obrigatório), <code>search</code> (consulta Lucene para escolher os registros, por exemplo <code>title:"…"</code>) e <code>fields</code> (campos a ler).</li>
+<li><strong>json</strong>: lê um arquivo JSON. Itens: <code>input</code> (arquivo), <code>fields</code> e <code>encoding</code>.</li>
+<li><strong>mongoDB</strong>: lê de uma coleção do MongoDB. Itens: <code>database</code>, <code>collection</code> (obrigatórios), <code>query</code>, <code>projection</code>, <code>host</code>, <code>port</code>, <code>fields</code>.</li>
+</ol>
+<h3 id="6-2-selfcheckduplicated-arquivos-de-trabalho">6.2 selfCheckDuplicated – arquivos de trabalho</h3>
+<p>Usado somente pelo programa <code>SelfCheckDuplicated</code>:</p>
+<ol>
+<li><code>outCsvFile</code>: onde gravar o CSV exportado do MySQL. Se omitido, é usado um arquivo temporário.</li>
+<li><code>index</code>: onde criar o índice Lucene da base. Se omitido, é usado um diretório temporário. <strong>O índice existente é recriado do zero.</strong></li>
+<li><code>encoding</code> e <code>fieldSeparator</code>: codificação e separador do CSV (padrões <code>utf-8</code> e <code>|</code>).</li>
+</ol>
+<h3 id="6-3-finder-como-encontrar-os-candidatos">6.3 finder – como encontrar os candidatos</h3>
+<table>
+<tr><th>Item</th><th>Obrigatório</th><th>Descrição</th></tr>
+<tr><td><code>index</code></td><td>sim</td><td>Índice Lucene onde procurar.</td></tr>
+<tr><td><code>searchField</code></td><td>sim</td><td>Campo de busca (normalmente <code>title</code>).</td></tr>
+<tr><td><code>minSimilarity</code></td><td>sim</td><td>Similaridade mínima do campo de busca, de 0 a 1. Valores altos (0,85 a 0,9) trazem menos candidatos e mais rapidez; valores baixos encontram mais variações, mas ficam mais lentos.</td></tr>
+<tr><td><code>maxDocs</code></td><td>não</td><td>Número máximo de candidatos por registro.</td></tr>
+<tr><td><code>auxQuery</code></td><td>não</td><td>Consulta Lucene adicional para restringir os candidatos.</td></tr>
+</table>
+<p>Fora do <code>finder</code> existe ainda o item opcional <code>documentParallelism</code>: quantos registros são processados ao mesmo tempo. O padrão é o número de processadores da máquina.</p>
+<h3 id="6-4-comparators-como-comparar-cada-campo">6.4 comparators – como comparar cada campo</h3>
+<p>Cada comparador indica o campo (<code>fieldName</code>) e como compará-lo. Quando um dos dois registros não tem o campo, o resultado é <strong>undefined</strong> (não dá para comparar), e não <strong>no</strong>.</p>
+<p>O item <code>normalize: true</code> faz a comparação ignorar maiúsculas/minúsculas, acentos, espaços e pontuação (por exemplo, <code>Ciênc. rural</code> e <code>cienc rural</code> ficam iguais).</p>
+<table>
+<tr><th>Comparador</th><th>Para que serve</th><th>Itens</th></tr>
+<tr><td><code>exact</code></td><td>Valores exatamente iguais.</td><td><code>fieldName</code>, <code>normalize</code></td></tr>
+<tr><td><code>dice</code></td><td>Textos parecidos, tolerando pequenas diferenças (pares de letras em comum).</td><td><code>fieldName</code>, <code>normalize</code>, <code>minSimilarity</code> (0 a 1)</td></tr>
+<tr><td><code>ngram</code></td><td>Textos parecidos (sequências de letras em comum).</td><td><code>fieldName</code>, <code>normalize</code>, <code>minSimilarity</code></td></tr>
+<tr><td><code>levenshtein</code></td><td>Textos parecidos, contando letras trocadas, incluídas ou apagadas. Bom para erros de digitação.</td><td><code>fieldName</code>, <code>normalize</code>, <code>minSimilarity</code></td></tr>
+<tr><td><code>jaccard</code></td><td>Textos com as mesmas palavras, em qualquer ordem.</td><td><code>fieldName</code>, <code>normalize</code>, <code>minSimilarity</code></td></tr>
+<tr><td><code>levenshteinJaccard</code></td><td>Mistura dos dois anteriores (60% Levenshtein + 40% Jaccard). Usado para nomes de revistas abreviados de formas diferentes.</td><td><code>fieldName</code>, <code>normalize</code>, <code>minSimilarity</code></td></tr>
+<tr><td><code>regex</code></td><td>Extrai uma parte do valor com uma expressão regular antes de comparar. Exemplo: com <code>e?0*(\d+)</code> e <code>$1</code>, as páginas <code>e0125</code> e <code>125</code> ficam iguais.</td><td><code>fieldName</code>, <code>normalize</code>, <code>regex</code>, <code>compString</code> (<code>$1</code> = primeiro grupo entre parênteses)</td></tr>
+<tr><td><code>number</code></td><td>Compara o primeiro número do campo (volume, fascículo, ano). Aceita algarismos romanos (<code>IV</code> = 4).</td><td><code>fieldName</code>, <code>regex</code> (opcional, padrão: primeiro número)</td></tr>
+<tr><td><code>authors</code></td><td>Listas de autores, tolerando abreviações (<code>Silva, A.</code> = <code>Silva, Ana</code>) e ordem diferente. Quando a lista menor tem 4 ou mais autores, aceita 1 autor sem correspondente.</td><td><code>fieldName</code></td></tr>
+<tr><td><code>urls</code></td><td>Verifica se as URLs apontam para o mesmo documento (ver abaixo).</td><td><code>fieldName</code>, <code>occSeparator</code> (padrão <code>//@//</code>), <code>followRedirects</code> (padrão <code>true</code>)</td></tr>
+<tr><td><code>doi</code></td><td>Compara DOIs ignorando maiúsculas e os prefixos <code>doi:</code> e <code>https://doi.org/</code>. Um DOI mal formado é tratado como ausente (undefined).</td><td><code>fieldName</code>, <code>occSeparator</code></td></tr>
+</table>
+<h4 id="como-o-comparador-de-urls-decide">Como o comparador de URLs decide</h4>
+<ol>
+<li>Duas URLs são iguais quando têm o mesmo site (ignorando maiúsculas e as portas 80/443) e o mesmo identificador do documento (parâmetros <code>id</code> ou <code>pid</code>, como no SciELO) ou, se não houver identificador, o mesmo caminho. Basta um par de URLs iguais entre as ocorrências dos dois registros.</li>
+<li>Se nenhum par for igual e <code>followRedirects</code> for <code>true</code>, o sistema <strong>acessa as URLs pela internet</strong>, segue os redirecionamentos e compara os endereços finais.</li>
+<li>Se uma URL não responde, dá erro, ou leva apenas para a página inicial do site, ela não ajuda: o resultado é <strong>no</strong> se os dois registros têm URL, e <strong>undefined</strong> se um deles não tem URL válida.</li>
+</ol>
+<div class="note">Como o passo 2 acessa a internet, uma verificação com muitas URLs diferentes pode ficar bem mais lenta: o sistema espera até 20 segundos para conectar a um site e até 40 segundos pela resposta, e faz no máximo um acesso a cada 250 ms no mesmo site. Se o site responder que está sobrecarregado (erro 429) ou com erro interno (erros 5xx), o sistema tenta de novo, até 3 vezes. As páginas baixadas com sucesso ficam guardadas durante a execução, para não repetir o mesmo acesso. As falhas não ficam guardadas: se a mesma URL aparecer em outra comparação, o sistema tenta acessá-la de novo.</div>
+<h3 id="6-5-heuristic-as-regras-de-decisao">6.5 heuristic – as regras de decisão</h3>
+<p>O item <code>heuristic</code> indica o nome das regras usadas. Se ele não existir, todos os candidatos são aceitos e a decisão fica para quem analisa o relatório.</p>
+<table>
+<tr><th>Heurística</th><th>Base</th><th>Regra resumida</th></tr>
+<tr><td><code>LilacsSasHeuristic</code></td><td>LILACS_Sas</td><td>Padrão da LILACS_Sas (explicada abaixo).</td></tr>
+<tr><td><code>LilacsSasHeuristicStrong</code></td><td>LILACS_Sas</td><td>Rigorosa: revista, volume, fascículo, autores, páginas <strong>e URL</strong> precisam ser parecidos. Sem URL o par é rejeitado.</td></tr>
+<tr><td><code>LilacsSasHeuristicThree</code></td><td>LILACS_Sas</td><td>Usa só título, revista e ano. Título idêntico: revista e ano não podem ser diferentes (vazios são aceitos). Título apenas parecido: revista e ano precisam ser parecidos.</td></tr>
+<tr><td><code>LilacsSasSourceHeuristic</code></td><td>LILACS_Sas_Source</td><td>Compara ISSN, volume, fascículo e ano. Revista idêntica: bastam 3 desses 4 iguais; revista apenas parecida: os 4.</td></tr>
+<tr><td><code>LilacsMntHeuristic</code></td><td>LILACS_MNT</td><td>Volume, fascículo, autores e páginas precisam ser parecidos.</td></tr>
+<tr><td><code>LilacsMntamHeuristic</code></td><td>LILACS_MNTam</td><td>Compara páginas, ano e autores. Títulos do capítulo e da monografia idênticos: bastam 2 desses 3; senão, os 3. Autores e páginas totalmente diferentes rejeitam o par.</td></tr>
+<tr><td><code>LisHeuristic</code></td><td>LIS</td><td>As URLs (campo <code>link</code>) precisam existir e ser iguais.</td></tr>
+<tr><td><code>DirevHeuristic</code></td><td>DIREV</td><td>Título idêntico com URL igual; ou título parecido (0,7 ou mais) com data e URL iguais.</td></tr>
+</table>
+<h4 id="regras-da-heuristica-padrao-da-lilacs-sas">Regras da heurística padrão da LILACS_Sas</h4>
+<ol>
+<li>Se os <strong>DOIs</strong> são iguais, o par é duplicado. Se os DOIs são diferentes, não é duplicado. Nos dois casos os outros campos não importam.</li>
+<li>Se não há DOI para comparar: <strong>URLs iguais e autores iguais</strong> tornam o par duplicado, desde que nenhum outro campo seja diferente (campos vazios são aceitos).</li>
+<li>Nos demais casos, pode haver <strong>no máximo um campo diferente</strong>, contando a URL:</li>
+<li>Se os títulos são <strong>idênticos</strong>: é duplicado quando nenhum campo é diferente; ou quando todos os campos estão preenchidos, as páginas são iguais e só um campo difere.</li>
+<li>Se os títulos são <strong>parecidos, mas não idênticos</strong>: nenhum campo pode ser diferente, no máximo um campo pode estar vazio (sem contar URL e DOI) e as páginas precisam ser iguais. Isso evita juntar as partes de um mesmo artigo (“Parte I” e “Parte II”), que normalmente só se distinguem pelas páginas.</li>
+</ol>
+<h3 id="6-6-reporters-onde-gravar-os-resultados">6.6 reporters – onde gravar os resultados</h3>
+<p>Podem ser usados vários relatórios ao mesmo tempo. Itens comuns:</p>
+<ol>
+<li><code>minTrue</code>: número mínimo de campos com status yes para o par ser gravado (padrão 0). Serve para não gravar pares com poucas informações em comum.</li>
+<li><code>flushResults</code>: <code>true</code> grava cada par imediatamente (útil para acompanhar uma execução longa).</li>
+<li><code>otherFields</code>: lista de campos extras a mostrar para os dois registros. <code>dbase</code> e <code>id</code> são sempre incluídos.</li>
+</ol>
+<table>
+<tr><th>Relatório</th><th>Saída</th><th>Itens próprios</th></tr>
+<tr><td><code>pipe</code></td><td>Arquivo texto com colunas separadas por <code>|</code>. Pode ser aberto em planilha.</td><td><code>file</code>, <code>encoding</code>, <code>recordSeparator</code>, <code>putHeader</code></td></tr>
+<tr><td><code>json</code></td><td>Arquivo JSON.</td><td><code>file</code>, <code>encoding</code>, <code>prettyPrint</code> (formatado para leitura)</td></tr>
+<tr><td><code>console</code></td><td>Mostra os pares na tela.</td><td>–</td></tr>
+<tr><td><code>mongoDB</code></td><td>Coleção do MongoDB, usada para consultas e painéis.</td><td><code>database</code>, <code>collection</code>, <code>append</code>, <code>host</code>, <code>port</code></td></tr>
+<tr><td><code>lucene</code></td><td>Outro índice Lucene com os pares.</td><td><code>index</code>, <code>fieldToIndex</code>, <code>append</code>, <code>fieldNameMapping</code></td></tr>
+</table>
+<div class="warn">Cuidado: no relatório <code>mongoDB</code> com <code>"append": false</code>, a coleção é <strong>apagada e recriada</strong> a cada execução. Nos relatórios em arquivo, o arquivo é sobrescrito.</div>
+<h4 id="como-ler-o-relatorio-pipe">Como ler o relatório pipe</h4>
+<p>Cada linha é um par de registros. Primeiro vêm os campos extras dos dois registros (<code>dbase_1</code>, <code>dbase_2</code>, <code>id_1</code>, <code>id_2</code>…). Depois, para cada comparador, oito colunas:</p>
+<table>
+<tr><th>Coluna</th><th>Conteúdo</th></tr>
+<tr><td><code>Comparator</code></td><td>Nome do comparador usado.</td></tr>
+<tr><td><code>Field</code></td><td>Campo comparado.</td></tr>
+<tr><td><code>originalField</code> / <code>currentField</code></td><td>Valor do campo no primeiro e no segundo registro.</td></tr>
+<tr><td><code>originalFieldOther</code> / <code>currentFieldOther</code></td><td>Os mesmos valores depois da normalização (o que foi de fato comparado).</td></tr>
+<tr><td><code>Similarity</code></td><td>Similaridade, de 0 a 1.</td></tr>
+<tr><td><code>isSimilar</code></td><td>Status: yes, no ou undefined.</td></tr>
+</table>
+<h2 id="7-programas-de-linha-de-comando">7. Programas de linha de comando</h2>
+<p>Os scripts ficam na pasta <code>bin</code> e podem ser chamados de qualquer diretório. Eles usam o <code>sbt</code> e o Java 25 (variável <code>JAVA_HOME_25</code>). Execuções sobre bases grandes levam horas; use <code>nohup</code> ou <code>screen</code> para que não sejam interrompidas ao fechar o terminal.</p>
+<h3 id="7-1-selfcheckduplicated-duplicados-dentro-de-uma-base">7.1 SelfCheckDuplicated – duplicados dentro de uma base</h3>
+<pre><code>bin/SelfCheckDuplicated.sh conf/self/LIS_Two_self.cfg</code></pre>
+<p>É o programa principal. Com um único arquivo de configuração ele:</p>
+<ol>
+<li>exporta os registros do MySQL para o CSV indicado em <code>selfCheckDuplicated.outCsvFile</code>;</li>
+<li>recria o índice Lucene indicado em <code>selfCheckDuplicated.index</code>;</li>
+<li>compara cada registro com o índice, ignorando o par do registro com ele mesmo;</li>
+<li>grava os pares duplicados nos relatórios.</li>
+</ol>
+<p>Existem scripts prontos para cada base:</p>
+<table>
+<tr><th>Script</th><th>Configuração usada</th></tr>
+<tr><td><code>SelfCheckDuplicated_LILACS_Sas.sh</code></td><td><code>self/LILACS_Sas_Seven_self.cfg</code></td></tr>
+<tr><td><code>SelfCheckDuplicated_LILACS_Sas_strong.sh</code></td><td><code>self/LILACS_Sas_Seven_strong_self.cfg</code></td></tr>
+<tr><td><code>SelfCheckDuplicated_LILACS_Sas_Source.sh</code></td><td><code>self/LILACS_Sas_Source_Five_self.cfg</code></td></tr>
+<tr><td><code>SelfCheckDuplicated_MNT.sh</code></td><td><code>self/LILACS_MNT_Six_self.cfg</code></td></tr>
+<tr><td><code>SelfCheckDuplicated_MNTam.sh</code></td><td><code>self/LILACS_MNTam_Five_self.cfg</code></td></tr>
+<tr><td><code>SelfCheckDuplicated_LIS.sh</code></td><td><code>self/LIS_Two_self.cfg</code></td></tr>
+<tr><td><code>SelfCheckDuplicated_DIREV.sh</code></td><td><code>self/DIREV_Three_self.cfg</code></td></tr>
+<tr><td><code>SelfCheckDuplicated_All.sh</code></td><td>Todas as bases, uma após a outra.</td></tr>
+</table>
+<div class="note">O <code>SelfCheckDuplicated_All.sh</code> apaga os relatórios anteriores da pasta <code>selfCheck</code> antes de começar. Copie para outro lugar os resultados que quiser guardar.</div>
+<div class="note">Como o índice da base é recriado, registros incluídos pela API (<code>put</code>) nesse índice deixam de existir depois da execução, a menos que já estejam no FI-Admin.</div>
+<h3 id="7-2-similardocs-registros-contra-um-indice-existente">7.2 SimilarDocs – registros contra um índice existente</h3>
+<pre><code>bin/SimilarDocs.sh conf/LILACS_Sas_Seven.cfg</code></pre>
+<p>Lê os registros do produtor configurado e procura cada um no índice do <code>finder</code>, que precisa existir. Não recria nada; apenas grava os relatórios. O script <code>DupLILACS_Sas.sh</code> é um exemplo pronto.</p>
+<h3 id="7-3-geracao-de-csv-e-de-indices-a-partir-do-mysql">7.3 Geração de CSV e de índices a partir do MySQL</h3>
+<h4 id="mysql2csv-sh-exporta-para-csv">MySQL2CSV.sh – exporta para CSV</h4>
+<pre><code>bin/MySQL2CSV.sh -mySqlHost=&lt;host&gt; -mySqlPort=&lt;porta&gt; -mySqlDbname=fi_admin \
+   -sqlfs=sqls/LIS.sql -outCsvFile=csv/LIS.csv \
+   -jsonFieldFile=conf/jsonFields.txt -splitDocumentField=title</code></pre>
+<p>Opções: <code>-credentials=&lt;perfil&gt;</code> (padrão <code>fiadmin</code>), <code>-fieldSeparator</code> (padrão <code>|</code>), <code>-jsonFieldFile</code>, <code>-splitDocumentField</code>, <code>-sqlEncoding</code>. Com vários arquivos em <code>-sqlfs</code> (separados por vírgula), os resultados são somados no mesmo CSV.</p>
+<h4 id="mysql2lucene-sh-cria-um-indice-direto-do-mysql">MySQL2Lucene.sh – cria um índice direto do MySQL</h4>
+<pre><code>bin/MySQL2Lucene.sh -mySqlHost=&lt;host&gt; -mySqlPort=&lt;porta&gt; -mySqlDbname=fi_admin \
+   -sqlfs=sqls/LIS.sql -index=indexes/LIS -fieldToIndex=title \
+   -jsonFieldFile=conf/jsonFields.txt -splitDocumentField=title</code></pre>
+<p>Opções: as mesmas do MySQL2CSV, mais <code>-index</code> (índice a criar; se existir, é recriado), <code>-fieldToIndex</code> (campo de busca) e <code>-importFields</code> (campos a gravar; se omitido, grava todos).</p>
+<h4 id="scripts-prontos-por-base">Scripts prontos por base</h4>
+<p>Os scripts <code>GenLISCSV.sh</code>, <code>GenSASCSV.sh</code>, <code>GenMNTCSV.sh</code>, <code>GenDIREVCSV.sh</code>, <code>GenSASSourceCSV.sh</code> geram o CSV de cada base, e <code>GenLISIndex.sh</code>, <code>GenSASIndex.sh</code>, <code>GenMNTIndex.sh</code>, <code>GenDIREVIndex.sh</code>, <code>GenSasSourceIndex.sh</code> geram o índice. <code>GenMNTamPipe.sh</code> gera o arquivo da LILACS_MNTam. Eles leem os dados do servidor MySQL de <code>bin/mysqlConnection.inc</code> (e de <code>dedup.inc</code>, quando existir).</p>
+<p>O <code>indexAll.sh</code> recria todos os índices de uma vez e envia e-mail em caso de erro. Antes de usá-lo, confira se os arquivos <code>.cfg</code> citados nele ainda existem na pasta <code>conf</code>.</p>
+<h3 id="7-4-csv2lucene-cria-um-indice-a-partir-de-um-csv">7.4 CSV2Lucene – cria um índice a partir de um CSV</h3>
+<pre><code>bin/CSV2Lucene.sh -csvFile=csv/LIS.csv -index=indexes/LIS \
+   -schema=0=dbase,1=id,2=title,3=link -fieldToIndex=title --hasHeader</code></pre>
+<table>
+<tr><th>Opção</th><th>Descrição</th></tr>
+<tr><td><code>-csvFile</code></td><td>Arquivo CSV de entrada.</td></tr>
+<tr><td><code>-index</code></td><td>Índice a criar.</td></tr>
+<tr><td><code>-schema</code></td><td>Qual coluna é qual campo: <code>&lt;posição&gt;=&lt;campo&gt;,…</code> (a primeira coluna é 0), ou <code>file=&lt;caminho&gt;</code>. Só as colunas listadas vão para o índice.</td></tr>
+<tr><td><code>-fieldToIndex</code></td><td>Campo de busca (apenas um).</td></tr>
+<tr><td><code>-fieldSeparator</code></td><td>Separador de colunas (padrão <code>|</code>).</td></tr>
+<tr><td><code>-encoding</code></td><td>Codificação (padrão <code>utf-8</code>).</td></tr>
+<tr><td><code>--hasHeader</code></td><td>Indica que a primeira linha é o cabeçalho e deve ser ignorada.</td></tr>
+</table>
+<h3 id="7-5-ferramentas-auxiliares">7.5 Ferramentas auxiliares</h3>
+<table>
+<tr><th>Ferramenta</th><th>Para que serve</th></tr>
+<tr><td><code>ShowOnlyWeakDup.sh &lt;fortes&gt; &lt;fracos&gt; &lt;saída&gt;</code></td><td>Recebe o relatório da heurística rigorosa e o de uma heurística mais tolerante e grava só os pares que aparecem apenas no segundo. Ajuda a revisar os casos duvidosos.</td></tr>
+<tr><td><code>dd.tools.CSVFileChecker</code></td><td>Confere se todas as linhas de um CSV têm o número de colunas esperado (<code>-csvFile</code>, <code>-numberOfFields</code>).</td></tr>
+<tr><td><code>dd.tools.SplitRef</code></td><td>Separa uma referência de periódico (“revista, volume, número, páginas, ano”) em colunas próprias de um CSV.</td></tr>
+<tr><td><code>dd.tools.SQL2Json</code></td><td>Igual ao MySQL2CSV, mas grava um arquivo JSON.</td></tr>
+<tr><td><code>dd.tools.SimplifyResults</code></td><td>Copia os resultados de uma coleção do MongoDB para outra em formato simplificado.</td></tr>
+</table>
+<p>As ferramentas sem script são executadas na pasta do projeto com <code>sbt "runMain &lt;ferramenta&gt; &lt;opções&gt;"</code>. Chamadas sem opções mostram a ajuda.</p>
+<h2 id="8-servico-web-api">8. Serviço web (API)</h2>
+<p>O serviço permite que outros sistemas consultem e mantenham os índices do DeDup2 pela rede. Todas as respostas são em JSON, com codificação UTF-8.</p>
+<h3 id="8-1-iniciar-e-parar">8.1 Iniciar e parar</h3>
+<pre><code>bin/startServices.sh     # inicia (porta 7071)
+bin/stopServices.sh      # para</code></pre>
+<ol>
+<li>A porta pode ser mudada com a variável <code>SERVICES_PORT</code>.</li>
+<li>O log fica em <code>server/services.log</code>.</li>
+<li>O endereço base é <code>http://&lt;servidor&gt;:7071/DeDup2/services</code>.</li>
+<li>Os schemas são os arquivos .cfg da pasta conf e os índices são as pastas de indexes. Os arquivos da subpasta conf/self (verificação de cada base) não aparecem na API. Mudanças nesses arquivos valem na próxima chamada, sem reiniciar o serviço.</li>
+<li>A documentação da API, com formulários de teste, fica em http://&lt;servidor&gt;:7071/DeDup2/ e este manual em http://&lt;servidor&gt;:7071/DeDup2/manual.html (seção 9).</li>
+</ol>
+<div class="note">O serviço não pede senha. As funções <code>put</code>, <code>delete</code> e <code>optimize</code> alteram os índices; por isso ele deve ficar acessível apenas na rede interna.</div>
+<h3 id="8-2-resumo-das-funcoes">8.2 Resumo das funções</h3>
+<table>
+<tr><th>Método e caminho</th><th>O que faz</th></tr>
+<tr><td><code>GET /schemas</code></td><td>Lista os schemas (configurações) disponíveis.</td></tr>
+<tr><td><code>GET /indexes</code></td><td>Lista os índices disponíveis.</td></tr>
+<tr><td><code>GET /schema/{schema}</code></td><td>Mostra uma configuração.</td></tr>
+<tr><td><code>GET /get/duplicates</code></td><td>Procura duplicados de um registro no índice do schema (parâmetros na URL).</td></tr>
+<tr><td><code>POST /duplicates</code></td><td>Procura duplicados de um registro no índice do schema (parâmetros em formulário).</td></tr>
+<tr><td><code>POST /put/{schema}/{id}</code></td><td>Inclui um registro no índice do schema.</td></tr>
+<tr><td><code>GET /delete/{índice}/{id}</code></td><td>Apaga um registro do índice.</td></tr>
+<tr><td><code>GET /optimize/{índice}</code></td><td>Otimiza um índice.</td></tr>
+</table>
+<p>Quando algo dá errado a resposta tem o formato <code>{"STATUS":"ERROR","MESSAGE":"…"}</code> (ou <code>{"error":"…"}</code> nas funções de consulta) e o código HTTP indica o tipo de problema: <strong>400</strong> pedido inválido (parâmetro faltando, nome errado), <strong>404</strong> não encontrado, <strong>405</strong> método errado, <strong>415</strong> tipo de conteúdo errado, <strong>500</strong> erro interno.</p>
+<h3 id="8-3-consultar-schemas-e-indices">8.3 Consultar schemas e índices</h3>
+<pre><code>curl http://&lt;servidor&gt;:7071/DeDup2/services/schemas
+{"schemas":["LILACS_Sas_Seven","LILACS_Sas_Three"]}
+
+curl http://&lt;servidor&gt;:7071/DeDup2/services/indexes
+{"indexes":["DIREV","LILACS_MNT","LILACS_MNTam","LILACS_Sas",…,"LIS"]}</code></pre>
+<p>GET /schema/{schema} devolve o conteúdo do arquivo conf/{schema}.cfg. Por segurança, os itens user, pswd, password e credentials são retirados da resposta. Um schema inexistente devolve 404. Os arquivos de conf/self não podem ser consultados.</p>
+<h3 id="8-4-procurar-duplicados-get-get-duplicates-e-post-duplicates">8.4 Procurar duplicados (GET /get/duplicates e POST /duplicates)</h3>
+<p>As duas formas fazem exatamente a mesma busca e devolvem a mesma resposta. Use o POST quando os valores forem longos (muitos autores, títulos em vários idiomas), pois URLs muito longas podem ser recusadas.</p>
+<table>
+<tr><th>Parâmetro</th><th>Obrigatório</th><th>Descrição</th></tr>
+<tr><td><code>schema</code></td><td>sim</td><td>Configuração a usar. Define o índice onde procurar (finder.lucene.index), o campo de busca, os comparadores e a heurística. O parâmetro database, que existia antes, não é mais aceito (erro 400).</td></tr>
+<tr><td><code>quantity</code></td><td>não</td><td>Número máximo de resultados (padrão 10).</td></tr>
+<tr><td>campos do registro</td><td>o campo de busca sim</td><td>Os campos aceitos pelo schema: o campo de busca, os campos dos comparadores, os <code>otherFields</code> dos relatórios, <code>id</code> e <code>dbase</code>. Vários valores de um campo vão separados por <code>//@//</code>.</td></tr>
+</table>
+<p>Exemplo com GET:</p>
+<pre><code>curl -G http://&lt;servidor&gt;:7071/DeDup2/services/get/duplicates \
+--data-urlencode schema=LILACS_Sas_Three \
+--data-urlencode "title=Dengue and severe dengue with neurological complications: a challenge for prevention and control." \
+--data-urlencode "title_serial=Arq Neuropsiquiatr" --data-urlencode publication_year=2024</code></pre>
+<p>Exemplo com POST (formulário, <code>Content-Type: application/x-www-form-urlencoded</code>):</p>
+<pre><code>curl -X POST http://&lt;servidor&gt;:7071/DeDup2/services/duplicates \
+ --data-urlencode schema=LILACS_Sas_Seven \
+ --data-urlencode "title=Fototerapia na doença enxerto contra hospedeiro" \
+ --data-urlencode "title_serial=An. bras. dermatol" \
+ --data-urlencode publication_year=2008 \
+ --data-urlencode volume_serial=83 \
+ --data-urlencode issue_number=5 \
+ --data-urlencode "author=Bedrikow, Roberta Buense//@//Duarte, Ida" \
+ --data-urlencode pages=425 \
+ --data-urlencode "electronic_address=http://www.scielo.br/scielo.php?\
+script=sci_arttext&amp;pid=S0365-05962008000500005"</code></pre>
+<p>(A URL foi quebrada em duas linhas só para caber na página; no comando ela vai inteira, sem a barra.)</p>
+<p>Resposta:</p>
+<pre><code>{"params":{"author":["Bedrikow, Roberta Buense","Duarte, Ida"],
+          "electronic_address":"http://www.scielo.br/…",
+          "id":"?","issue_number":"5","pages":"425",…},
+"total":1,
+"result":[{"score":"45.0","similarity":"1.0",
+            "database":"LILACS_Sas","dbase":"LILACS_Sas","id":"44470",
+            "title":"Fototerapia na doença enxerto contra hospedeiro",
+            "author":["Bedrikow, Roberta Buense",…],
+            "pages":"425",…}]}</code></pre>
+<p>Como ler a resposta:</p>
+<ol>
+<li><code>params</code>: os parâmetros recebidos, em ordem alfabética. Quando o pedido não traz <code>id</code>, aparece <code>"id":"?"</code>.</li>
+<li><code>total</code>: quantidade de duplicados encontrados (no máximo <code>quantity</code>).</li>
+<li>result: os duplicados, do mais parecido para o menos parecido. similarity é a similaridade do campo de busca (0 a 1); score é a pontuação interna da busca e serve só para desempate; database é o índice onde o registro foi encontrado (o índice do schema). Os demais itens são os campos guardados no índice.</li>
+<li>Um campo com várias ocorrências aparece como lista (<code>["…","…"]</code>); com uma só, como texto.</li>
+</ol>
+<div class="note">Só aparecem os candidatos aprovados pela heurística do schema. Por isso vale a pena enviar todos os campos disponíveis: um campo ausente vira undefined e pode impedir a aprovação. Exemplo: o schema <code>LILACS_Sas_Seven</code> usa a heurística rigorosa, que exige URL; sem <code>electronic_address</code> a resposta é sempre <code>total: 0</code>.</div>
+<p>Erros comuns: parâmetro fora do schema (400 Parameters not in schema: …, com a lista dos aceitos), campo de busca vazio (400), schema inexistente (400), parâmetro database (400, não é mais aceito), índice indicado no schema inexistente (500), POST sem formulário (415), GET em /duplicates (405).</p>
+<h3 id="8-5-incluir-um-registro-post-put">8.5 Incluir um registro (POST /put)</h3>
+<pre><code>curl -X POST http://&lt;servidor&gt;:7071/DeDup2/services/put/LILACS_Sas_Three/990001 \
+ -H "Content-Type: application/json" \
+-d '{"title":"Artigo de teste","title_serial":"Rev. teste","publication_year":"2026"}'</code></pre>
+<ol>
+<li>O registro é incluído no índice indicado no schema (finder.lucene.index). O corpo é um objeto JSON com os campos do registro, que precisam ser aceitos pelo schema. O campo de busca é obrigatório. Listas viram ocorrências separadas por //@//.</li>
+<li>O <code>id</code> vem do caminho. Se o corpo também tiver <code>id</code>, os dois precisam ser iguais.</li>
+<li>Respostas: <strong>201</strong> <code>{"STATUS":"OK"}</code> (incluído), <strong>409</strong> <code>{"STATUS":"ALREADY EXISTS"}</code> (já existe registro com esse id; nada é alterado), <strong>400</strong> (corpo ou campos inválidos).</li>
+<li>O registro já aparece na próxima busca. Lembre que ele se perde quando o índice é recriado (seção 7.1).</li>
+</ol>
+<h3 id="8-6-apagar-um-registro-get-delete">8.6 Apagar um registro (GET /delete)</h3>
+<pre><code>curl http://&lt;servidor&gt;:7071/DeDup2/services/delete/LILACS_Sas/990001</code></pre>
+<p>Apaga do índice todos os registros com o <code>id</code> informado. Respostas: <strong>200</strong> <code>{"STATUS":"OK"}</code>, <strong>404</strong> <code>{"STATUS":"NOT FOUND"}</code> (não havia registro com esse id).</p>
+<h3 id="8-7-otimizar-um-indice-get-optimize">8.7 Otimizar um índice (GET /optimize)</h3>
+<pre><code>curl http://&lt;servidor&gt;:7071/DeDup2/services/optimize/LIS
+{"STATUS":"OK","segmentsBefore":4,"segmentsAfter":1}</code></pre>
+<p>Reorganiza o índice em uma única parte (segmento) e elimina de vez os registros apagados, o que deixa as buscas um pouco mais rápidas e libera espaço. É útil depois de muitas inclusões e exclusões. Em índices grandes (como LILACS_Sas) pode demorar minutos; as buscas continuam funcionando durante a operação, mas inclusões e exclusões esperam terminar. Por ser um GET, basta abrir o endereço para disparar a otimização, por isso evite colocá-lo em links.</p>
+<h2 id="9-pagina-web-de-documentacao">9. Página web de documentação</h2>
+<pre><code>http://&lt;servidor&gt;:7071/DeDup2/              # documentação da API
+http://&lt;servidor&gt;:7071/DeDup2/manual.html   # este manual</code></pre>
+<p>A página de documentação é servida pelo próprio serviço web (seção 8); não há nada a instalar ou iniciar à parte. Ela explica cada função da API com exemplos e tem dois formulários: Testar agora, que procura duplicados de um registro com o schema escolhido (o índice vem do schema), e Consultar schemas e índices, que lista os schemas e os índices e mostra o conteúdo de um schema. Os formulários só consultam: não alteram nenhum dado.</p>
+<p>Este manual também é publicado como página web. Depois de alterar o arquivo doc/DeDup2 -  Manual do usuário.odt, gere a página de novo com python3 bin/manual2html.py "doc/DeDup2 -  Manual do usuário.odt" src/main/resources/server/manual.html e reinicie o serviço.</p>
+<h2 id="10-para-quem-usava-o-dedup-antigo">10. Para quem usava o DeDup antigo</h2>
+<p>O DeDup antigo (<code>https://dedup.bireme.org/services</code>) e o DeDup2 têm funções parecidas, mas não são intercambiáveis. As principais diferenças são:</p>
+<table>
+<tr><th>Assunto</th><th>DeDup antigo</th><th>DeDup2</th></tr>
+<tr><td>Endereço base</td><td><code>/services</code></td><td><code>/DeDup2/services</code></td></tr>
+<tr><td>Nomes dos índices</td><td><code>lilacs_Sas</code>, <code>lilacs_MNT</code>, <code>Direv</code>…</td><td><code>LILACS_Sas</code>, <code>LILACS_MNT</code>, <code>DIREV</code>…</td></tr>
+<tr><td>Nomes dos schemas</td><td><code>LILACS_Sas_Seven</code>, <code>LIS_Two</code>…</td><td>LILACS_Sas_Seven, LILACS_Sas_Three (arquivos .cfg da pasta conf)</td></tr>
+<tr><td>Nomes dos campos</td><td>Em português: <code>titulo_artigo</code>, <code>titulo_revista</code>, <code>autores</code>, <code>pagina_inicial</code>…</td><td>Em inglês: <code>title</code>, <code>title_serial</code>, <code>author</code>, <code>pages</code>…</td></tr>
+<tr><td>Decisão</td><td>Pontuação mínima por número de campos</td><td>Heurística por base (seção 6.5)</td></tr>
+<tr><td>Campos devolvidos</td><td>Só os do schema; textos normalizados</td><td>Todos os guardados no índice; textos originais</td></tr>
+<tr><td>Erros</td><td><code>{"ERROR":"…"}</code> com HTTP 200</td><td><code>{"STATUS":"ERROR","MESSAGE":"…"}</code> com HTTP 400/404/500</td></tr>
+<tr><td>Apagar</td><td><code>GET /delete?database=…&amp;id=…</code></td><td><code>GET /delete/{índice}/{id}</code></td></tr>
+<tr><td>Incluir</td><td><code>POST /put/…</code> substitui o registro</td><td><code>POST /put/…</code> não substitui (responde 409)</td></tr>
+<tr><td>Índice na busca e na inclusão</td><td>Parâmetro database e caminho /put/{índice}/{schema}/{id}</td><td>Vem do schema: só schema na busca e /put/{schema}/{id}; database é recusado (400)</td></tr>
+<tr><td>Parâmetro <code>token</code></td><td>Aceito e ignorado</td><td>Não existe (é recusado como campo fora do schema)</td></tr>
+</table>
+<p>As funções abaixo existiam no DeDup antigo e <strong>não existem</strong> no DeDup2: a página inicial <code>GET /</code>, o schema em XML (<code>/schema/xml/…</code>), a busca e a carga em lote em texto (<code>/raw/duplicates</code>, <code>/raw/put</code>, <code>/putDocs</code>), o apagamento de um índice inteiro (<code>/reset</code>), o teste de índice (<code>/test</code>) e os endpoints de teste (<code>/putXXX</code>, <code>/xxx</code>). A carga completa de uma base é feita pelos programas da seção 7.</p>
+<h2 id="11-duvidas-e-problemas-comuns">11. Dúvidas e problemas comuns</h2>
+<table>
+<tr><th>Situação</th><th>O que fazer</th></tr>
+<tr><td>A API devolve <code>total: 0</code> para um registro que existe no índice.</td><td>Envie todos os campos do schema. Alguns schemas (como <code>LILACS_Sas_Seven</code>) exigem URL. Confira também se o título enviado é o mesmo do registro (ou em outro idioma, se o índice foi criado com <code>splitDocumentField</code>).</td></tr>
+<tr><td><code>Parameters not in schema: …</code></td><td>O nome do campo está errado ou não é usado por esse schema. A própria mensagem lista os campos aceitos.</td></tr>
+<tr><td><code>Unknown index</code> ou <code>Unknown schema</code></td><td>Confira os nomes em GET /indexes e GET /schemas. Maiúsculas e minúsculas fazem diferença. Se a mensagem disser que o schema aponta para um índice inexistente (HTTP 500), corrija o finder.lucene.index do .cfg.</td></tr>
+<tr><td>A verificação de uma base está muito lenta.</td><td>Normalmente é o comparador de URLs acessando sites. Pode-se usar <code>"followRedirects": false</code> para comparar só os endereços, sem acessar a internet.</td></tr>
+<tr><td>Os resultados da execução anterior sumiram.</td><td>Os relatórios em arquivo são sobrescritos e as coleções MongoDB com <code>append: false</code> são recriadas. Guarde uma cópia antes de executar de novo.</td></tr>
+<tr><td>Erro de acesso ao MySQL.</td><td>Confira o perfil em <code>conf/credenciais.txt</code> e a permissão do arquivo. Não coloque a senha no <code>.cfg</code>.</td></tr>
+</table>
+
+<footer>
+  DeDup2 – BIREME/OPAS/OMS. Página gerada a partir do arquivo <code>doc/DeDup2 -  Manual do usuário.odt</code>.
+</footer>
+</main>
+</div>
+<a class="top" href="#inicio" title="Voltar ao início">&uarr;</a>
+</body>
+</html>

@@ -2,7 +2,7 @@ package dd.configurators
 
 import dd.comparators.{AuthorsComparator, DiceComparator, DoiComparator, ExactComparator, JaccardComparator, LevenshteinComparator, LevenshteinJaccardComparator, NGramComparator, NumberComparator, RegexComparator, UrlsComparator}
 import dd.finders.LuceneDocsFinder
-import dd.heuristics.{DirevHeuristic, LilacsMntHeuristic, LilacsMntamHeuristic, LilacsSasHeuristicStrong, LilacsSasHeuristic, LilacsSasHeuristicWeak2, LilacsSasSourceHeuristic, LisHeuristic}
+import dd.heuristics.{DirevHeuristic, LilacsMntHeuristic, LilacsMntamHeuristic, LilacsSasHeuristicStrong, LilacsSasHeuristic, LilacsSasHeuristicThree,LilacsSasSourceHeuristic, LisHeuristic}
 import dd.interfaces.{Comparator, DocsFinder, DocsProducer, Heuristics, Reporter}
 import dd.producers.{CSVProducer, JsonProducer, LuceneProducer, MongoDBProducer, MongoDBProducerConfig, MySqlProducerConfig, MysqlProducer}
 import dd.reporters.{ConsoleReporter, JsonReporter, LuceneReporter, MongoDBReporter, PipeReporter}
@@ -159,8 +159,8 @@ object ConfMain:
     "dd.heuristics.LilacsSasHeuristicStrong" -> (() => new LilacsSasHeuristicStrong),
     "LilacsSasHeuristic" -> (() => new LilacsSasHeuristic),
     "dd.heuristics.LilacsSasHeuristic" -> (() => new LilacsSasHeuristic),
-    "LilacsSasHeuristicWeak2" -> (() => new LilacsSasHeuristicWeak2),
-    "dd.heuristics.LilacsSasHeuristicWeak2" -> (() => new LilacsSasHeuristicWeak2),
+    "LilacsSasHeuristicThree" -> (() => new LilacsSasHeuristicThree),
+    "dd.heuristics.LilacsSasHeuristicThree" -> (() => new LilacsSasHeuristicThree),
     "DirevHeuristic" -> (() => new DirevHeuristic),
     "dd.heuristics.DirevHeuristic" -> (() => new DirevHeuristic),
     "LisHeuristic" -> (() => new LisHeuristic),

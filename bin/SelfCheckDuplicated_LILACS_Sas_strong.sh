@@ -9,6 +9,6 @@ export PATH=$JAVA_HOME/bin:$PATH
 
 cd /home/javaapps/sbt-projects/DeDup2/ || exit
 
-bin/SelfCheckDuplicated.sh conf/LILACS_Sas_Seven_strong_self.cfg
+bin/SelfCheckDuplicated.sh conf/self/LILACS_Sas_Seven_strong_self.cfg
 
 cd -|| exit

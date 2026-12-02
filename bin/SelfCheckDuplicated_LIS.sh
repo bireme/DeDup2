@@ -9,7 +9,7 @@ export PATH=$JAVA_HOME/bin:$PATH
 
 cd /home/javaapps/sbt-projects/DeDup2/ || exit
 
-bin/SelfCheckDuplicated.sh conf/LIS_Two_self.cfg
+bin/SelfCheckDuplicated.sh conf/self/LIS_Two_self.cfg
 
 cd -|| exit
 

@@ -1,6 +1,6 @@
 package dd
 
-import dd.heuristics.{LilacsSasHeuristicStrong, LilacsSasHeuristic, LilacsSasHeuristicWeak2}
+import dd.heuristics.{LilacsSasHeuristicStrong, LilacsSasHeuristic, LilacsSasHeuristicThree}
 import dd.interfaces.{CompResult, Document, SimilarityStatus}
 import dd.interfaces.SimilarityStatus.{no, undefined, yes}
 
@@ -235,26 +235,41 @@ class LilacsSasHeuristicSuite extends munit.FunSuite:
       assertEquals(isDuplicated(withoutUrlAndDoi(withComparators)), isDuplicated(withComparators),
         s"$overrides, title similarity $titleSimilarity")
 
-  test("weak2 SAS heuristic requires exactly one false condition with identical titles"):
-    val noFailure = results(yes)
-    val oneFailure = results(no)
-    val twoFailures = results(no, Map("pages" -> no))
-
-    assert(!new LilacsSasHeuristicWeak2().isDuplicated(candidate, noFailure))
-    assert(new LilacsSasHeuristicWeak2().isDuplicated(candidate, oneFailure))
-    assert(!new LilacsSasHeuristicWeak2().isDuplicated(candidate, twoFailures))
-
-  test("weak2 SAS heuristic requires exactly one false condition with similar titles"):
-    val noFailure = results(yes, titleSimilarity = 0.9)
-    val oneFailure = results(yes, Map("volume_serial" -> undefined), 0.9)
-    val twoFailures = results(yes, Map("volume_serial" -> undefined, "author" -> no), 0.9)
-
-    assert(!new LilacsSasHeuristicWeak2().isDuplicated(candidate, noFailure))
-    assert(new LilacsSasHeuristicWeak2().isDuplicated(candidate, oneFailure))
-    assert(!new LilacsSasHeuristicWeak2().isDuplicated(candidate, twoFailures))
-
-  test("strong and weak2 SAS heuristics reject different journal titles"):
+  test("strong SAS heuristic rejects different journal titles"):
     val differentJournal = results(yes, Map("title_serial" -> no))
 
     assert(!new LilacsSasHeuristicStrong().isDuplicated(candidate, differentJournal))
-    assert(!new LilacsSasHeuristicWeak2().isDuplicated(candidate, differentJournal))
+
+  /**
+   * Results of the LILACS_Sas_Three schema: title, journal title and
+   * publication year.
+   */
+  private def threeResults(journal: SimilarityStatus,
+                           year: SimilarityStatus,
+                           titleSimilarity: Double = 1.0): Seq[CompResult] =
+    Seq(result("title", yes).copy(similarity = titleSimilarity),
+        result("title_serial", journal),
+        result("publication_year", year))
+
+  private def isThreeDuplicated(results: Seq[CompResult]): Boolean =
+    new LilacsSasHeuristicThree().isDuplicated(candidate, results)
+
+  test("three-field SAS heuristic: identical titles reject a different journal or year"):
+    assert(isThreeDuplicated(threeResults(yes, yes)))
+    assert(isThreeDuplicated(threeResults(undefined, undefined)))
+    assert(isThreeDuplicated(threeResults(undefined, yes)))
+    assert(isThreeDuplicated(threeResults(yes, undefined)))
+    assert(!isThreeDuplicated(threeResults(no, yes)))
+    assert(!isThreeDuplicated(threeResults(yes, no)))
+    assert(!isThreeDuplicated(threeResults(no, undefined)))
+
+  test("three-field SAS heuristic: similar titles require a similar journal and year"):
+    assert(isThreeDuplicated(threeResults(yes, yes, 0.9)))
+    assert(!isThreeDuplicated(threeResults(undefined, yes, 0.9)))
+    assert(!isThreeDuplicated(threeResults(yes, undefined, 0.9)))
+    assert(!isThreeDuplicated(threeResults(no, yes, 0.9)))
+    assert(!isThreeDuplicated(threeResults(yes, no, 0.9)))
+
+  test("three-field SAS heuristic ignores the other comparators"):
+    val extra = Seq(result("pages", no), result("author", no), result("doi_number", no))
+    assert(isThreeDuplicated(threeResults(yes, yes, 0.9) ++ extra))

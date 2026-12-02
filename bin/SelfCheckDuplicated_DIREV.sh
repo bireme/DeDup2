@@ -9,6 +9,6 @@ export PATH=$JAVA_HOME/bin:$PATH
 
 cd /home/javaapps/sbt-projects/DeDup2/ || exit
 
-bin/SelfCheckDuplicated.sh conf/DIREV_Three_self.cfg
+bin/SelfCheckDuplicated.sh conf/self/DIREV_Three_self.cfg
 
 cd -|| exit
