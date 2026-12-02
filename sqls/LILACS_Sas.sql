@@ -2,7 +2,7 @@ SELECT 'LILACS_Sas' AS dbase,
        b.`reference_ptr_id` AS `id`,
        b.`title`,
        c.`title_serial`,
-       SUBSTRING(a.`publication_date_normalized`,1,4) AS publication_year,
+       SUBSTRING(s.`publication_date_normalized`,1,4) AS publication_year,
        c.`volume_serial`,
        c.`issue_number`,
        IFNULL(b.`individual_author`,b.`corporate_author`) AS author,
@@ -23,5 +23,8 @@ INNER JOIN `biblioref_referenceanalytic` AS b
 ON a.`id` = b.`reference_ptr_id`
 INNER JOIN `biblioref_referencesource` AS c
 ON b.`source_id` = c.`reference_ptr_id`
+INNER JOIN `biblioref_reference` AS s
+ON c.`reference_ptr_id`  = s.`id`
 WHERE a.`treatment_level` = 'as'
+AND a.`literature_type` = 'S'
 AND a.`status` IN (-3, 0, 1);
