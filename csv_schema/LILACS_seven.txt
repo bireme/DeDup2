@@ -5,7 +5,7 @@
 5=volume_serial
 6=issue_number
 7=author
-8=pages
+8=initial_page
 9=centro_colaborador
 10=tipo_literatura
 11=nivel_de_tratamento

@@ -1,6 +1,6 @@
 author=text
 title=text
 title_monographic=text
-pages=_e
-pages=_f
+pages=_e->initial_page
+pages=_f->initial_page
 electronic_address=_u

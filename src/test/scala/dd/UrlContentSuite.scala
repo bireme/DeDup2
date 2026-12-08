@@ -210,7 +210,7 @@ class UrlContentSuite extends munit.FunSuite:
     // rejects the pair, so the decision depends on the URL comparison.
     def heuristicResults(original: String, current: String): Seq[CompResult] =
       CompResult("TestComparator", "title", "value", "value", None, None, 0.9, yes) +:
-      Seq("title_serial", "volume_serial", "issue_number", "author", "pages")
+      Seq("title_serial", "volume_serial", "issue_number", "author", "initial_page")
         .map(name => CompResult("TestComparator", name, "value", "value", None, None, 1.0, yes)) :+
         compareUrls(original, current) :+
         CompResult("DoiComparator", "doi_number", "", "", None, None, 0.0, undefined)

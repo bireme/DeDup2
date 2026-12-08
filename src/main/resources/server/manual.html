@@ -125,7 +125,7 @@
 <table>
 <tr><th>Termo</th><th>Significado</th></tr>
 <tr><td>Registro ou documento</td><td>Um item da base (um artigo, um site…). Cada registro tem um identificador (<code>id</code>) e o nome da base de origem (<code>dbase</code>).</td></tr>
-<tr><td>Campo</td><td>Uma informação do registro: <code>title</code>, <code>author</code>, <code>pages</code> etc.</td></tr>
+<tr><td>Campo</td><td>Uma informação do registro: <code>title</code>, <code>author</code>, <code>initial_page</code> etc.</td></tr>
 <tr><td>Ocorrência</td><td>Um campo pode ter vários valores (por exemplo, vários autores ou o título em vários idiomas). Os valores são separados pela sequência <code>//@//</code>. Exemplo: <code>Silva, Ana//@//Souza, João</code>.</td></tr>
 <tr><td>Índice Lucene</td><td>Uma cópia dos registros organizada para busca rápida (pasta <code>indexes</code>). Só um campo é “pesquisável” (o campo de busca); os outros ficam apenas guardados para comparação.</td></tr>
 <tr><td>Campo de busca</td><td>O campo usado para encontrar os candidatos a duplicado, normalmente o título (<code>searchField</code>).</td></tr>
@@ -455,24 +455,23 @@ curl http://&lt;servidor&gt;:7071/DeDup2/services/indexes
  --data-urlencode schema=LILACS_Sas_Seven \
  --data-urlencode "title=Fototerapia na doença enxerto contra hospedeiro" \
  --data-urlencode "title_serial=An. bras. dermatol" \
- --data-urlencode publication_year=2008 \
  --data-urlencode volume_serial=83 \
  --data-urlencode issue_number=5 \
  --data-urlencode "author=Bedrikow, Roberta Buense//@//Duarte, Ida" \
- --data-urlencode pages=425 \
+ --data-urlencode initial_page=425 \
  --data-urlencode "electronic_address=http://www.scielo.br/scielo.php?\
 script=sci_arttext&amp;pid=S0365-05962008000500005"</code></pre>
 <p>(A URL foi quebrada em duas linhas só para caber na página; no comando ela vai inteira, sem a barra.)</p>
 <p>Resposta:</p>
 <pre><code>{"params":{"author":["Bedrikow, Roberta Buense","Duarte, Ida"],
           "electronic_address":"http://www.scielo.br/…",
-          "id":"?","issue_number":"5","pages":"425",…},
+          "id":"?","issue_number":"5","initial_page":"425",…},
 "total":1,
 "result":[{"score":"45.0","similarity":"1.0",
             "database":"LILACS_Sas","dbase":"LILACS_Sas","id":"44470",
             "title":"Fototerapia na doença enxerto contra hospedeiro",
             "author":["Bedrikow, Roberta Buense",…],
-            "pages":"425",…}]}</code></pre>
+            "initial_page":"425",…}]}</code></pre>
 <p>Como ler a resposta:</p>
 <ol>
 <li><code>params</code>: os parâmetros recebidos, em ordem alfabética. Quando o pedido não traz <code>id</code>, aparece <code>"id":"?"</code>.</li>
@@ -511,7 +510,7 @@ http://&lt;servidor&gt;:7071/DeDup2/manual.html   # este manual</code></pre>
 <tr><td>Endereço base</td><td><code>/services</code></td><td><code>/DeDup2/services</code></td></tr>
 <tr><td>Nomes dos índices</td><td><code>lilacs_Sas</code>, <code>lilacs_MNT</code>, <code>Direv</code>…</td><td><code>LILACS_Sas</code>, <code>LILACS_MNT</code>, <code>DIREV</code>…</td></tr>
 <tr><td>Nomes dos schemas</td><td><code>LILACS_Sas_Seven</code>, <code>LIS_Two</code>…</td><td>LILACS_Sas_Seven, LILACS_Sas_Three (arquivos .cfg da pasta conf)</td></tr>
-<tr><td>Nomes dos campos</td><td>Em português: <code>titulo_artigo</code>, <code>titulo_revista</code>, <code>autores</code>, <code>pagina_inicial</code>…</td><td>Em inglês: <code>title</code>, <code>title_serial</code>, <code>author</code>, <code>pages</code>…</td></tr>
+<tr><td>Nomes dos campos</td><td>Em português: <code>titulo_artigo</code>, <code>titulo_revista</code>, <code>autores</code>, <code>pagina_inicial</code>…</td><td>Em inglês: <code>title</code>, <code>title_serial</code>, <code>author</code>, <code>initial_page</code>…</td></tr>
 <tr><td>Decisão</td><td>Pontuação mínima por número de campos</td><td>Heurística por base (seção 6.5)</td></tr>
 <tr><td>Campos devolvidos</td><td>Só os do schema; textos normalizados</td><td>Todos os guardados no índice; textos originais</td></tr>
 <tr><td>Erros</td><td><code>{"ERROR":"…"}</code> com HTTP 200</td><td><code>{"STATUS":"ERROR","MESSAGE":"…"}</code> com HTTP 400/404/500</td></tr>

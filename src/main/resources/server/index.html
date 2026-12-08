@@ -137,8 +137,8 @@
 </ol>
 <div class="note">
   Quanto mais campos forem enviados, melhor a decisão. Campos não enviados ficam como <em>undefined</em>, e algumas
-  heurísticas exigem certos campos. A do schema <code>LILACS_Sas_Seven</code>, por exemplo, exige revista, volume,
-  número, autores, páginas e URL semelhantes; sem a URL, nenhum registro é aceito.
+  heurísticas exigem certos campos. Na do schema <code>LILACS_Sas_Seven</code>, por exemplo, um DOI igual decide
+  quase sozinho; sem DOI, as páginas precisam ser semelhantes e poucos campos podem ficar vazios.
 </div>
 
 <h2 id="conceitos">Conceitos</h2>
@@ -148,7 +148,7 @@
   <tr><td>Schema</td><td>Arquivo de configuração (<code>conf/&lt;nome&gt;.cfg</code>) que diz qual campo é usado na busca, a semelhança mínima, como cada campo é comparado e qual heurística decide. Veja <a href="#schemas">Listar schemas</a>.</td></tr>
   <tr><td>Campo de busca</td><td>O campo usado para encontrar os candidatos (<code>finder.lucene.searchField</code>, em geral <code>title</code>). É <strong>obrigatório</strong> em toda consulta e inclusão.</td></tr>
   <tr><td>Campos aceitos</td><td><code>id</code>, <code>dbase</code>, o campo de busca, os campos dos comparadores (<code>fieldName</code>) e os <code>otherFields</code> dos relatórios do schema. Qualquer outro campo é recusado.</td></tr>
-  <tr><td>Ocorrências <code>//@//</code></td><td>Um campo com vários valores (vários autores, várias URLs) é enviado com os valores separados por <code>//@//</code>, ou repetindo o parâmetro. Ex.: <code>author=Silva, J.//@//Souza, M.</code></td></tr>
+  <tr><td>Ocorrências <code>//@//</code></td><td>Um campo com vários valores (vários autores, várias URLs, vários DOIs) é enviado com os valores separados por <code>//@//</code>, ou repetindo o parâmetro. Ex.: <code>author=Silva, J.//@//Souza, M.</code></td></tr>
   <tr><td>Similaridade</td><td>Número de 0 a 1 que indica o quanto dois títulos se parecem (1 = idênticos após normalizar).</td></tr>
 </table>
 
@@ -196,18 +196,18 @@
 <pre><code>curl http://localhost:7071/DeDup2/services/schema/LILACS_Sas_Seven</code></pre>
 <pre><code>{"producer":{"lucene":{"index":"indexes/LILACS_Sas", …}},
  "finder":{"lucene":{"index":"indexes/LILACS_Sas","searchField":"title","minSimilarity":0.85}},
- "comparators":[{"levenshteinJaccard":{"fieldName":"title_serial","normalize":true,"minSimilarity":0.8}},
-                {"number":{"fieldName":"publication_year"}},
+ "comparators":[{"levenshteinJaccard":{"fieldName":"title_serial","normalize":true,"minSimilarity":0.5}},
                 {"number":{"fieldName":"volume_serial"}},
                 {"number":{"fieldName":"issue_number"}},
                 {"authors":{"fieldName":"author"}},
-                {"regex":{"fieldName":"pages","normalize":true,"regex":"e?0*(\\d+)","compString":"$1"}},
-                {"urls":{"fieldName":"electronic_address"}}],
+                {"regex":{"fieldName":"initial_page","normalize":true,"regex":"e?0*(\\d+)","compString":"$1"}},
+                {"urls":{"fieldName":"electronic_address"}},
+                {"doi":{"fieldName":"doi_number"}}],
  "heuristic":"LilacsSasHeuristic",
- "reporters":[{"console":{"minTrue":2}}]}</code></pre>
+ "reporters":[{"mongoDB":{…}}]}</code></pre>
 <p>Neste schema, o campo de busca é <code>title</code> e os campos aceitos são: <code>id</code>, <code>dbase</code>,
-  <code>title</code>, <code>title_serial</code>, <code>publication_year</code>, <code>volume_serial</code>,
-  <code>issue_number</code>, <code>author</code>, <code>pages</code> e <code>electronic_address</code>. O índice usado
+  <code>title</code>, <code>title_serial</code>, <code>volume_serial</code>, <code>issue_number</code>,
+  <code>author</code>, <code>initial_page</code>, <code>electronic_address</code> e <code>doi_number</code>. O índice usado
   pela busca e pela inclusão é o do <code>finder</code>: <code>indexes/LILACS_Sas</code>, ou seja, o índice
   <code>LILACS_Sas</code> (só o nome final da pasta é considerado).</p>
 
@@ -232,16 +232,18 @@
   --data-urlencode "volume_serial=50" \
   --data-urlencode "issue_number=6" \
   --data-urlencode "author=Wu, Q.//@//You, H.//@//Zhao, X." \
-  --data-urlencode "pages=e5234" \
-  --data-urlencode "electronic_address=http://www.scielo.br/scielo.php?script=sci_arttext&amp;pid=S0100-879X2017000600703"</code></pre>
+  --data-urlencode "initial_page=e5234" \
+  --data-urlencode "electronic_address=http://www.scielo.br/scielo.php?script=sci_arttext&amp;pid=S0100-879X2017000600703" \
+  --data-urlencode "doi_number=10.1590/1414-431x20175234"</code></pre>
 <p>Resposta (resumida):</p>
 <pre><code>{
   "params": {
     "author": ["Wu, Q.", "You, H.", "Zhao, X."],
+    "doi_number": "10.1590/1414-431x20175234",
     "electronic_address": "http://www.scielo.br/scielo.php?script=sci_arttext&amp;pid=S0100-879X2017000600703",
     "id": "?",
     "issue_number": "6",
-    "pages": "e5234",
+    "initial_page": "e5234",
     "quantity": "3",
     "schema": "LILACS_Sas_Seven",
     "title": "Characteristics of liver fibrosis with different etiologies using a fully quantitative fibrosis assessment tool",
@@ -261,7 +263,7 @@
       "volume_serial": "50",
       "issue_number": "6",
       "author": ["Wu, Q.", "You, H.", "Zhao, X."],
-      "pages": "e5234",
+      "initial_page": "e5234",
       "doi_number": "10.1590/1414-431x20175234",
       "electronic_address": "http://www.scielo.br/scielo.php?script=sci_arttext&amp;pid=S0100-879X2017000600703",
       "link_fiadmin": "https://fi-admin.bvsalud.org/bibliographic/edit-analytic/839311",
@@ -328,7 +330,8 @@
        "volume_serial": "10",
        "issue_number": "2",
        "author": ["Silva, João", "Souza, Maria"],
-       "pages": "15"}'</code></pre>
+       "initial_page": "15",
+       "doi_number": "10.1234/exemplo.2026.15"}'</code></pre>
 <table>
   <tr><th>HTTP</th><th>Resposta</th><th>Quando</th></tr>
   <tr><td>201</td><td><code>{"STATUS":"OK"}</code></td><td>Documento incluído.</td></tr>
@@ -523,7 +526,7 @@
         var label = document.createElement("label");
         label.htmlFor = "f-" + f;
         label.innerHTML = f + (f === info.search ? ' <span class="hint">(obrigatório)</span>'
-          : f === "author" || f === "electronic_address" ? ' <span class="hint">(vários: separe com //@//)</span>' : "");
+          : f === "author" || f === "electronic_address" || f === "doi_number" ? ' <span class="hint">(vários: separe com //@//)</span>' : "");
         var input = f === info.search ? document.createElement("textarea") : document.createElement("input");
         input.id = "f-" + f; input.dataset.field = f;
         if (f === info.search) input.rows = 2;

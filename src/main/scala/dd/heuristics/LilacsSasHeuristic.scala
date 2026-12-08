@@ -18,7 +18,7 @@ class LilacsSasHeuristic extends Heuristics:
   private val titleField: String = "title"
   //private val journalField: String = "title_serial"
   private val authorField: String = "author"
-  private val pageField: String = "pages"
+  private val pageField: String = "initial_page"
   private val urlField: String = "electronic_address"
   private val doiField: String = "doi_number"
   private val issueField: String = "issue_number"

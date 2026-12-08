@@ -75,13 +75,13 @@ class MysqlProducerSuite extends munit.FunSuite:
     val variants = MysqlProducer.getJsonSeq(
       """[{"_e":"","_f":"94"}]""",
       "pages",
-      Map("_e" -> "pages", "_f" -> "pages")
+      Map("_e" -> "initial_page", "_f" -> "initial_page")
     ).get
 
     assertEquals(
       variants,
       Seq(
-        Seq("pages" -> "94")
+        Seq("initial_page" -> "94")
       )
     )
 

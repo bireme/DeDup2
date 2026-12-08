@@ -21,9 +21,9 @@ class LilacsMntamHeuristic extends Heuristics:
       val authorComp: Double = Util.similarity(results, "author")
       val authorAndPageScoresAreZero: Boolean =
         results.find(_.fieldName == "author").exists(_.similarity ~= 0.0) &&
-          results.find(_.fieldName == "pages").exists(_.similarity ~= 0.0)
+          results.find(_.fieldName == "initial_page").exists(_.similarity ~= 0.0)
       val year: (String, String) = Util.values(results, "publication_year")
-      val pages: (String, String) = Util.values(results, "pages")
+      val pages: (String, String) = Util.values(results, "initial_page")
       val authorMatch: Boolean = authorComp >= 0.8
       val matchingFields: Int = Seq(
         equalAndPresent(pages._1, pages._2),
