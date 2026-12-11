@@ -1,11 +1,16 @@
 package dd.finders
 
+import java.nio.file.Files
+
 import dd.NGAnalyzer
 import dd.interfaces.{DocsProducer, Document}
 import dd.tools.Tools
 
-import java.nio.file.Files
-
+/**
+ * Tests LuceneDocsFinder on temporary indexes: candidate ranking by ordered
+ * tokens, recovery of documents with gaps, the Dice filter applied after
+ * Lucene's maxDocs, and the nested clause limit of long queries.
+ */
 class LuceneDocsFinderSuite extends munit.FunSuite:
   test("findDocs lets Lucene order candidates by matching analyzer tokens in relative order"):
     val indexDir = Files.createTempDirectory("dedup2-lucene-finder-ranking")

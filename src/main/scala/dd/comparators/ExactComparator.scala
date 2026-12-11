@@ -9,17 +9,22 @@ import dd.tools.Tools
  * The comparator joins all values associated with the configured field,
  * optionally normalizes the resulting strings, and then checks whether both
  * serialized representations are exactly equal.
+ *
+ * @param fieldName document field compared
+ * @param normalize true to keep only folded letters and digits before comparing
  */
 class ExactComparator(fieldName: String,
                       normalize: Boolean) extends Comparator:
   val fieldSeparator: String = "¦"
 
   /**
-   * Compares the input documents and returns the comparison result.
+   * Compares the trimmed field values of both documents, joined with "¦" in
+   * their original order, for string equality.
    *
-   * @param originalDoc source document used in the comparison
-   * @param currentDoc candidate document being evaluated
-   * @return comparison result describing the evaluated documents
+   * @param originalDoc source document
+   * @param currentDoc candidate document
+   * @return score 1 and {@code yes} when equal, score 0 and {@code no} when
+   *         different, {@code undefined} when either (normalized) value is empty
    */
   override def compare(originalDoc: Document,
                        currentDoc: Document): CompResult =

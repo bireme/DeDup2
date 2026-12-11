@@ -4,12 +4,17 @@ import dd.interfaces.{CompResult, Document, Heuristics}
 import dd.tools.Util
 import dd.tools.Util.*
 
-/** Applies the LILACS/MNTam duplicate-detection rules to MongoDB documents. */
+/** LILACS/MNTam duplicate rule (analytics of monographs: chapters, parts). */
 class LilacsMntamHeuristic extends Heuristics:
   /**
-   * Classifies a document pair using its comparator results.
+   * Classifies a pair by three criteria: initial page similar ({@code yes}),
+   * publication year present and equal, and author score at least 0.8.
+   * The pair is rejected outright when both the author and the initial page
+   * scores are zero. When both the title and the monographic title are
+   * identical (score 1.0), two criteria are enough; otherwise all three are
+   * required.
    *
-   * @param doc document associated with the comparison pair
+   * @param doc candidate document of the pair; null is never duplicated
    * @param results comparator results for the pair
    * @return true when the pair is duplicated
    */
@@ -23,10 +28,11 @@ class LilacsMntamHeuristic extends Heuristics:
         results.find(_.fieldName == "author").exists(_.similarity ~= 0.0) &&
           results.find(_.fieldName == "initial_page").exists(_.similarity ~= 0.0)
       val year: (String, String) = Util.values(results, "publication_year")
-      val pages: (String, String) = Util.values(results, "initial_page")
       val authorMatch: Boolean = authorComp >= 0.8
       val matchingFields: Int = Seq(
-        equalAndPresent(pages._1, pages._2),
+        // The comparator result, with the regex already applied ("012" and
+        // "12" are the same page), instead of the raw text.
+        Util.isSimilar(results, "initial_page"),
         equalAndPresent(year._1, year._2),
         authorMatch
       ).count(identity)

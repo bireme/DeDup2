@@ -1,13 +1,14 @@
 package dd.tools
 
-import dd.producers.{MySqlProducerConfig, MysqlProducer}
-import dd.interfaces.Document
-import play.api.libs.json.{JsArray, JsString, JsValue, Json}
-
 import java.io.{BufferedWriter, FileWriter}
+
 import scala.collection.mutable
 import scala.io.Source
 import scala.util.{Failure, Success, Try, Using}
+
+import dd.interfaces.Document
+import dd.producers.{MySqlProducerConfig, MysqlProducer}
+import play.api.libs.json.{JsArray, JsString, JsValue, Json}
 
 /**
  * Command-line utility that exports SQL query results to CSV.
@@ -17,10 +18,7 @@ import scala.util.{Failure, Success, Try, Using}
  * resulting internal documents into a CSV file written to disk.
  */
 object SQL2CSV:
-  /**
-   * Prints the command usage information and exits.
-   * @return no value; this method terminates the application
-   */
+  /** Usage text, returned as the error message when a required parameter is missing. */
   private val usageMessage: String =
     """Export all SQL result records into a csv file
       |usage: SQL2CSV <options>
@@ -44,10 +42,10 @@ object SQL2CSV:
       |	[-sqlEncoding=<str>]    SQL file character encoding. Default is 'utf-8'""".stripMargin
 
   /**
-   * Entry point used when the utility is executed from the command line.
+   * Command-line entry point; prints a success message or the error (the
+   * usage text when an option is missing). The exit status is always 0.
    *
-   * @param args command-line arguments received by the utility
-   * @return no value; this method delegates to the main workflow
+   * @param args options described in the usage text
    */
   def main(args: Array[String]): Unit =
     run(args) match
@@ -55,10 +53,12 @@ object SQL2CSV:
       case Failure(exception) => println(s"Exporting MySQL records failed: ${exception.toString}")
 
   /**
-   * Executes the SQL-to-CSV export workflow.
+   * Builds the MySQL configuration from the options (credentials from the
+   * options or the credentials file) and exports the records.
    *
-   * @param args command-line arguments received by the utility
-   * @return result of exporting the selected records
+   * @param args options described in the usage text
+   * @return failure for missing options, an invalid separator, unreadable
+   *         mapping or credentials, or an export error
    */
   def run(args: Array[String]): Try[Unit] =
     for
@@ -86,20 +86,21 @@ object SQL2CSV:
     yield ()
 
   /**
-   * Parses command-line arguments into a name/value map.
+   * Parses {@code -name=value} and {@code --flag} arguments
+   * (see {@link Tools.parseCommandLineArgs}).
    *
-   * @param args command-line arguments received by the utility
-   * @return parsed parameter map
+   * @param args command-line arguments
+   * @return option names mapped to their values (empty for flags)
    */
   private def parseArgs(args: Array[String]): Try[Map[String, String]] =
     Tools.parseCommandLineArgs(args)
 
   /**
-   * Validates whether the required parameters are present.
+   * Checks that every required option was given.
    *
-   * @param parameters parsed command-line parameter map
-   * @param required parameter names that must be available
-   * @return result indicating whether the validation succeeded
+   * @param parameters parsed command-line options
+   * @param required option names that must be present
+   * @return failure carrying the usage text when an option is missing
    */
   private def requireParameters(parameters: Map[String, String],
                                 required: String*): Try[Unit] =
@@ -107,10 +108,10 @@ object SQL2CSV:
     else Failure(IllegalArgumentException(usageMessage))
 
   /**
-   * Prints the resolved parameters to the standard output.
+   * Prints the options to standard output, one per line, with passwords
+   * masked (see {@link Tools.loggableParameter}).
    *
-   * @param parameters parsed command-line parameter map
-   * @return no value; this method logs the effective parameters
+   * @param parameters parsed command-line options
    */
   private def logParameters(parameters: Map[String, String]): Unit =
     println("Parameters:")
@@ -118,10 +119,11 @@ object SQL2CSV:
     println()
 
   /**
-   * Resolves the configured CSV field separator.
+   * Resolves the CSV field separator option.
    *
-   * @param separator optional field separator argument
-   * @return resolved single-character separator
+   * @param separator optional option value
+   * @return the trimmed single character, '|' when absent, or a failure for
+   *         any other length
    */
   private def parseFieldSeparator(separator: Option[String]): Try[Char] =
     separator.map(_.trim) match
@@ -130,10 +132,13 @@ object SQL2CSV:
       case Some(value) => Failure(IllegalArgumentException(s"Invalid fieldSeparator [$value]. Expected a single character."))
 
   /**
-   * Parses the optional JSON field remapping configuration file.
+   * Reads the JSON field mapping file: one {@code column=jsonField[->newField]}
+   * per line (see {@link MysqlProducer.parseJsonFieldMappingLine}), blank
+   * lines ignored.
    *
-   * @param jsonFieldFile optional path to the remapping configuration
-   * @return result containing the parsed JSON field mapping when available
+   * @param jsonFieldFile optional path of the mapping file
+   * @return per column, map from JSON key to output field; None without a
+   *         file; failure for an unreadable file or an invalid line
    */
   private def parseJsonFieldMapping(jsonFieldFile: Option[String]): Try[Option[Map[String, Map[String, String]]]] =
     jsonFieldFile.fold[Try[Option[Map[String, Map[String, String]]]]](Success(None)):
@@ -149,27 +154,28 @@ object SQL2CSV:
         .map(Some(_))
 
   /**
-   * Exports the selected records to a CSV file.
+   * Exports the records of the configuration's SQL files to a "|"-separated
+   * CSV file.
    *
    * The CSV header is taken from the first returned document. The query is
    * expected to return the same columns for all rows, as SQL result sets
    * normally do.
    *
-   * @param conf database configuration used during export
-   * @param outCsvFile destination CSV file path
-   * @return result of exporting the records
+   * @param conf database configuration, including the SQL files
+   * @param outCsvFile destination CSV file path (overwritten)
+   * @return failure when the database or the file fails
    */
   def exportRecords(conf: MySqlProducerConfig,
                     outCsvFile: String): Try[Unit] =
     exportRecords(conf, outCsvFile, Tools.DefaultCsvFieldSeparator)
 
   /**
-   * Exports the selected records to a CSV file.
+   * Exports the records of the configuration's SQL files to a CSV file.
    *
-   * @param conf database configuration used during export
-   * @param outCsvFile destination CSV file path
+   * @param conf database configuration, including the SQL files
+   * @param outCsvFile destination CSV file path (overwritten)
    * @param fieldSeparator CSV field separator
-   * @return result of exporting the records
+   * @return failure when the database or the file fails
    */
   def exportRecords(conf: MySqlProducerConfig,
                     outCsvFile: String,
@@ -177,12 +183,12 @@ object SQL2CSV:
     exportRecords(conf, conf.sqlfs, outCsvFile, fieldSeparator)
 
   /**
-   * Exports records selected by multiple SQL files to one CSV file.
+   * Exports records selected by multiple SQL files to one "|"-separated CSV file.
    *
-   * @param conf base database configuration used during export
+   * @param conf base database configuration; its SQL files are replaced
    * @param sqlFiles SQL files executed sequentially
-   * @param outCsvFile destination CSV file path
-   * @return result of exporting the records
+   * @param outCsvFile destination CSV file path (overwritten)
+   * @return failure when the database or the file fails
    */
   def exportRecords(conf: MySqlProducerConfig,
                     sqlFiles: Seq[String],
@@ -190,13 +196,17 @@ object SQL2CSV:
     exportRecords(conf, sqlFiles, outCsvFile, Tools.DefaultCsvFieldSeparator)
 
   /**
-   * Exports records selected by multiple SQL files to one CSV file.
+   * Exports records selected by multiple SQL files to one CSV file. The
+   * header comes from the first document; later documents are written in
+   * that column order, with missing columns empty and extra columns dropped.
+   * Documents that cannot be converted are reported on standard error and
+   * skipped; progress is printed every 100,000 documents.
    *
-   * @param conf base database configuration used during export
+   * @param conf base database configuration; its SQL files are replaced
    * @param sqlFiles SQL files executed sequentially
-   * @param outCsvFile destination CSV file path
+   * @param outCsvFile destination CSV file path (overwritten)
    * @param fieldSeparator CSV field separator
-   * @return result of exporting the records
+   * @return failure when the database or the file fails
    */
   def exportRecords(conf: MySqlProducerConfig,
                     sqlFiles: Seq[String],
@@ -235,6 +245,10 @@ object SQL2CSV:
    * Repeated field names are grouped at the position of their first occurrence,
    * matching the JSON-array behavior previously used by this exporter without
    * losing the SQL result-set column order.
+   *
+   * @param document exported document
+   * @return one (name, text) pair per distinct field name: a single value as
+   *         text (JSON values as compact JSON), several values as a JSON array
    */
   private[tools] def documentToFields(document: Document): Seq[(String, String)] =
     val grouped = mutable.LinkedHashMap.empty[String, Vector[JsValue]]
@@ -252,9 +266,10 @@ object SQL2CSV:
         key -> value
 
   /**
-   * Converts a string value to a JSON value suitable for CSV export.
+   * Converts a field value to JSON: trimmed text that starts with "[" or "{"
+   * and parses is kept as JSON, anything else becomes a JSON string.
    *
-   * @param value source string value
+   * @param value source string value; null is treated as empty
    * @return JSON representation of the value
    */
   private def csvFieldValue(value: String): JsValue =
@@ -267,7 +282,7 @@ object SQL2CSV:
    * Converts a JSON value to its CSV text representation.
    *
    * @param value JSON value to convert
-   * @return CSV-compatible text
+   * @return the string itself for a JSON string, compact JSON otherwise
    */
   private def stringifyCsvFieldValue(value: JsValue): String =
     value match
@@ -276,6 +291,11 @@ object SQL2CSV:
 
   /**
    * Escapes a value according to RFC 4180 CSV conventions.
+   *
+   * @param value field value; null is treated as empty
+   * @param fieldSeparator CSV field separator
+   * @return the value with quotes doubled, enclosed in quotes when it holds
+   *         the separator, a quote or a line break
    */
   private[tools] def csvEscape(value: String, fieldSeparator: Char): String =
     val normalized: String = Option(value).getOrElse("")
@@ -285,6 +305,10 @@ object SQL2CSV:
 
   /**
    * Formats one CSV record using the configured separator.
+   *
+   * @param values field values in column order
+   * @param fieldSeparator CSV field separator
+   * @return escaped values joined by the separator, without line break
    */
   private[tools] def csvRecord(values: Iterable[String], fieldSeparator: Char): String =
     values.map(csvEscape(_, fieldSeparator)).mkString(fieldSeparator.toString)

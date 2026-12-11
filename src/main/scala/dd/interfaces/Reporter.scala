@@ -11,13 +11,14 @@ import scala.util.Try
  */
 trait Reporter:
   /**
-   * Writes the comparison results.
+   * Records one compared pair. Implementations may skip pairs that do not
+   * reach their minimum number of similar fields.
    *
-   * @param originalDoc source document used in the comparison
-   * @param currentDoc candidate document being evaluated
-   * @param otherFields additional field names to include in the output
-   * @param results comparison results produced for the document pair
-   * @return result of writing the comparison output
+   * @param originalDoc source document
+   * @param currentDoc candidate document
+   * @param otherFields extra document fields copied to the output beside the results
+   * @param results comparator results of the pair
+   * @return failure when the destination cannot be written
    */
   def writeResults(originalDoc: Document,
                    currentDoc: Document,
@@ -25,7 +26,8 @@ trait Reporter:
                    results: Seq[CompResult]): Try[Unit]
 
   /**
-   * Closes the underlying resources.
-   * @return result of closing the underlying resources
+   * Flushes pending output and releases the destination (file, index,
+   * database connection).
+   * @return failure when the destination cannot be flushed or closed
    */
   def close(): Try[Unit]

@@ -137,8 +137,13 @@
 </ol>
 <div class="note">
   Quanto mais campos forem enviados, melhor a decisão. Campos não enviados ficam como <em>undefined</em>, e algumas
-  heurísticas exigem certos campos. Na do schema <code>LILACS_Sas_Seven</code>, por exemplo, um DOI igual decide
-  quase sozinho; sem DOI, as páginas precisam ser semelhantes e poucos campos podem ficar vazios.
+  heurísticas exigem certos campos. Na do schema <code>LILACS_Sas_Seven</code>, por exemplo, um DOI igual confirma
+  o duplicado quando o título é idêntico ou os autores ou as páginas são semelhantes (exceto entre um artigo e a sua
+  nota de retratação ou errata), e um DOI diferente o descarta. Sem DOI, URL e autores ou páginas semelhantes, sem
+  nenhum campo diferente, confirmam o duplicado; nos demais casos, se o título é idêntico, nenhum campo pode ser
+  diferente (ou apenas um, se todos estiverem preenchidos e as páginas forem semelhantes);
+  se é apenas parecido, nenhum campo pode ser diferente, no máximo um pode ficar vazio e as páginas precisam ser
+  semelhantes.
 </div>
 
 <h2 id="conceitos">Conceitos</h2>
@@ -194,7 +199,9 @@
   <tr><td><code>schema</code></td><td>caminho</td><td>Nome do schema, como aparece em <a href="#schemas">Listar schemas</a>.</td></tr>
 </table>
 <pre><code>curl http://localhost:7071/DeDup2/services/schema/LILACS_Sas_Seven</code></pre>
-<pre><code>{"producer":{"lucene":{"index":"indexes/LILACS_Sas", …}},
+<pre><code>{"producer":{"mysql":{"host":"…","port":6612,"dbnm":"fi_admin",
+                       "sqlfs":["sqls/LILACS_Sas.sql","sqls/LILACS_Sas_ingles.sql"],
+                       "splitDocumentField":"title","jsonFieldFile":"conf/jsonFields.txt"}},
  "finder":{"lucene":{"index":"indexes/LILACS_Sas","searchField":"title","minSimilarity":0.85}},
  "comparators":[{"levenshteinJaccard":{"fieldName":"title_serial","normalize":true,"minSimilarity":0.5}},
                 {"number":{"fieldName":"volume_serial"}},

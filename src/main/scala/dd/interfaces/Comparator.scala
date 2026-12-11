@@ -4,15 +4,19 @@ package dd.interfaces
  * Contract implemented by document comparators in the deduplication pipeline.
  *
  * A comparator inspects two documents and returns a structured result
- * describing the compared field values, their computed similarity.
+ * describing the compared field values, their computed similarity and the
+ * {@link SimilarityStatus} decision. Implementations must be thread safe:
+ * the pipeline runs the comparators of a pair in parallel and processes
+ * several source documents at the same time.
  */
 abstract class Comparator:
   /**
-   * Compares the input documents and returns the comparison result.
+   * Compares the field handled by this comparator in two documents.
    *
-   * @param originalDoc source document used in the comparison
-   * @param currentDoc candidate document being evaluated
-   * @return comparison result describing the evaluated documents
+   * @param originalDoc source document (the one being checked for duplicates)
+   * @param currentDoc candidate document returned by the search
+   * @return raw and derived values of both documents, score and status; the
+   *         status is {@code undefined} when a value is missing or invalid
    */
   def compare(originalDoc: Document,
               currentDoc: Document): CompResult
@@ -37,7 +41,7 @@ trait PreparedComparator:
   /**
    * Compares the bound source document with a candidate document.
    *
-   * @param currentDoc candidate document being evaluated
-   * @return comparison result describing the evaluated documents
+   * @param currentDoc candidate document returned by the search
+   * @return the same result as {@code Comparator.compare(source, currentDoc)}
    */
   def compare(currentDoc: Document): CompResult

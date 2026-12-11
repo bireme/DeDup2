@@ -3,6 +3,10 @@ package dd.tools
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 
+/**
+ * Tests SplitRef reference parsing and the CSV run: field expansion, default
+ * separator, invalid records and quotes as ordinary characters.
+ */
 class SplitRefSuite extends munit.FunSuite:
   test("parseRef handles journal followed only by comma and year"):
     assertEquals(

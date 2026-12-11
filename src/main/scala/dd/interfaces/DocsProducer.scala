@@ -8,7 +8,8 @@ package dd.interfaces
  */
 trait DocsProducer:
   /**
-   * Returns the produced documents.
-   * @return iterator of produced documents
+   * Returns the documents of the source. Implementations read the source
+   * lazily, so the iterator should be consumed only once.
+   * @return lazy iterator of documents
    */
   def getDocuments: Iterator[Document]

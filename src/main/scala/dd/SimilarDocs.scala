@@ -1,14 +1,15 @@
 package dd
 
+import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
+
+import scala.util.{Failure, Success, Try}
+
 import dd.comparators.DiceComparator
 import dd.configurators.ConfMain
 import dd.configurators.ConfMain.{ConfiguredReporter, SimilarDocsConfig}
 import dd.interfaces.{CompResult, Comparator, DocsFinder, DocsProducer, Document, Heuristics, PreparedComparator, Reporter}
 import ox.{Fork, forkUser, par, supervised}
-
-import java.io.File
-import java.util.concurrent.atomic.AtomicInteger
-import scala.util.{Failure, Success, Try}
 
 /**
  * Core similarity-processing pipeline for source documents.
@@ -16,13 +17,38 @@ import scala.util.{Failure, Success, Try}
  * The public constructor receives only the JSON configuration file. The
  * configuration supplies the source producer, finder, comparators, reporters,
  * and reporter-specific output fields.
+ *
+ * For each source document the finder searches candidates by the source's
+ * search field, every comparator scores each candidate, the optional
+ * heuristic filters the pairs, and the reporters record the remaining ones.
+ * When the finder has a search field and a threshold, a Dice comparator for
+ * that field is added unless the configuration already has one.
+ *
+ * @param config parsed pipeline: producer, finder, comparators, reporters,
+ *               auxiliary query, maximum candidates, parallelism and heuristic
  */
 class SimilarDocs private[dd] (config: SimilarDocsConfig):
-  /** Creates a similarity pipeline from a JSON configuration file. */
+  /**
+   * Creates a similarity pipeline from a JSON configuration file.
+   *
+   * @param configFile JSON configuration (see {@link ConfMain.parseSimilarDocsConfig})
+   * @throws Exception when the configuration cannot be read or is invalid
+   */
   def this(configFile: File) =
     this(ConfMain.parseSimilarDocsConfig(configFile).get)
 
-  /** Creates a similarity pipeline from its runtime collaborators. */
+  /**
+   * Creates a pipeline without a source producer, to be driven by
+   * {@link processSimilars} one document at a time.
+   *
+   * @param finder search of the candidates
+   * @param filters comparators applied to every candidate
+   * @param reporters destinations of the compared pairs
+   * @param auxQuery optional extra query the candidates must match
+   * @param maxDocs maximum candidates per source; the finder default when None
+   * @param otherFields extra fields written by every reporter
+   * @param heuristic optional rule that discards pairs not duplicated
+   */
   private[dd] def this(finder: DocsFinder,
                        filters: Seq[Comparator],
                        reporters: Seq[Reporter],
@@ -54,14 +80,26 @@ class SimilarDocs private[dd] (config: SimilarDocsConfig):
   private val reporterLock: Object = new Object
 
   /**
-   * Runs the complete similarity workflow for the configured source producer.
+   * Processes every document of the configured producer and then closes the
+   * finder and the reporters, even when processing fails.
    *
-   * @return result of processing all configured source documents
+   * @return failure of the first document that could not be processed, or of
+   *         closing (added as suppressed when processing also failed)
    */
   def run(): Try[Unit] =
     closeAfter(processDocuments(config.producer.getDocuments, heuristic = config.heuristic))
 
-  /** Processes the source documents with the configured worker parallelism. */
+  /**
+   * Processes the source documents with {@code documentParallelism} workers
+   * that share the iterator; progress is printed every 1,000 documents.
+   *
+   * @param docs source documents, read under a lock
+   * @param recoverDocumentError called with a document and its error; a
+   *                             failure stops all workers, a success skips the
+   *                             document (default: fail)
+   * @param heuristic optional rule that discards pairs not duplicated
+   * @return failure of the first unrecovered document error
+   */
   private[dd] def processDocuments(
       docs: Iterator[Document],
       recoverDocumentError: (Document, Throwable) => Try[Unit] = (_, exception) => Failure(exception),
@@ -73,12 +111,18 @@ class SimilarDocs private[dd] (config: SimilarDocsConfig):
         val iteratorLock: Object = new Object
         val completed: AtomicInteger = AtomicInteger(0)
 
-        /** Returns the next document from the shared input iterator. */
+        /**
+         * Takes the next document from the iterator shared by the workers.
+         * @return the document, or None when the input is exhausted
+         */
         def nextDocument(): Option[Document] =
           iteratorLock.synchronized:
             if iterator.hasNext then Some(iterator.next()) else None
 
-        /** Processes documents until the shared iterator is exhausted. */
+        /**
+         * Worker loop: processes documents until the shared iterator is
+         * exhausted. Throws the error of a document that cannot be recovered.
+         */
         def processWorker(): Unit =
           var next: Option[Document] = nextDocument()
           while next.nonEmpty do
@@ -95,11 +139,12 @@ class SimilarDocs private[dd] (config: SimilarDocsConfig):
         workers.foreach(_.join())
 
   /**
-   * Processes the similar documents for the given source document.
+   * Searches, compares and reports the candidates of one source document.
    *
-   * @param originalDoc source document used in the comparison
-   * @param heuristic optional duplicate heuristic used to filter candidates
-   * @return result of processing the matched documents
+   * @param originalDoc source document; must have a value in the finder's search field
+   * @param heuristic optional rule that discards pairs not duplicated
+   * @return failure when the search field is missing, the search fails or a
+   *         reporter cannot write
    */
   def processSimilars(originalDoc: Document,
                       heuristic: Option[Heuristics] = None): Try[Unit] =
@@ -109,8 +154,8 @@ class SimilarDocs private[dd] (config: SimilarDocsConfig):
           acc.flatMap(_ => notifyReporters(originalDoc, currentDoc, results))
 
   /**
-   * Closes the underlying resources.
-   * @return result of closing the underlying resources
+   * Closes the finder and every reporter; all are closed even when one fails.
+   * @return the first failure, or success when everything was closed
    */
   def close(): Try[Unit] =
     val closeResults: Seq[Try[Unit]] = finder.close() +: reporters.map(_.reporter.close())
@@ -119,7 +164,8 @@ class SimilarDocs private[dd] (config: SimilarDocsConfig):
     .getOrElse(Success(()))
 
   /**
-   * Finds candidate documents and computes comparison results for them.
+   * Finds candidate documents and computes comparison results for them. The
+   * query is the first value of the finder's search field in the source.
    *
    * @param originalDoc source document used in the search and comparison
    * @param heuristic optional duplicate heuristic applied to compared
@@ -144,11 +190,12 @@ class SimilarDocs private[dd] (config: SimilarDocsConfig):
           case (document, results) => value.isDuplicated(document, results)
 
   /**
-   * Builds the comparison results for the provided documents.
+   * Compares every candidate with the source, preparing the comparators for
+   * the source only once.
    *
-   * @param originalDoc source document used in the comparison
-   * @param docs documents to compare against the source document
-   * @return comparison results built from the provided input
+   * @param originalDoc source document
+   * @param docs candidate documents
+   * @return lazy iterator of each candidate with its comparator results
    */
   private def getResults(originalDoc: Document,
                          docs: Iterator[Document]): Iterator[(Document, Seq[CompResult])] =
@@ -157,11 +204,11 @@ class SimilarDocs private[dd] (config: SimilarDocsConfig):
     docs.map(doc => getResults(prepared, doc))
 
   /**
-   * Builds the comparison results for the provided documents.
+   * Runs all prepared comparators on one candidate in parallel.
    *
    * @param prepared comparators bound to the source document
-   * @param currentDoc candidate document being evaluated
-   * @return comparison results built from the provided input
+   * @param currentDoc candidate document
+   * @return the candidate with its results, in comparator order
    */
   private def getResults(prepared: Seq[PreparedComparator],
                          currentDoc: Document): (Document, Seq[CompResult]) =
@@ -169,12 +216,13 @@ class SimilarDocs private[dd] (config: SimilarDocsConfig):
     (currentDoc, results)
 
   /**
-   * Sends the comparison results to every configured reporter in sequence.
+   * Sends a pair to every reporter in order, under a lock so concurrent
+   * workers do not interleave their output. Stops at the first failure.
    *
-   * @param originalDoc source document used in the comparison
-   * @param currentDoc candidate document being evaluated
-   * @param results comparison results produced for the document pair
-   * @return result of notifying all configured reporters
+   * @param originalDoc source document
+   * @param currentDoc candidate document
+   * @param results comparator results of the pair
+   * @return failure of the first reporter that could not write
    */
   private def notifyReporters(originalDoc: Document,
                               currentDoc: Document,
@@ -217,10 +265,7 @@ class SimilarDocs private[dd] (config: SimilarDocsConfig):
 object SimilarDocs:
   private val requiredSchemaFields: Seq[String] = Seq("dbase", "id")
 
-  /**
-   * Prints the command usage information and exits.
-   * @return no value; this method terminates the application
-   */
+  /** Usage text, returned as the error message of invalid arguments. */
   private val usageMessage: String =
     """\nCheck for duplicated documents in a database/index.
       |
@@ -230,10 +275,11 @@ object SimilarDocs:
       |     JSON configuration file containing producer, finder, comparators, and reporters.""".stripMargin
 
   /**
-   * Entry point used when the application is executed from the command line.
+   * Command-line entry point. Prints the error and exits with status 1 when
+   * the run fails.
    *
-   * @param args command-line arguments received by the application
-   * @return no value; this method delegates to the main workflow
+   * @param args a single argument: the configuration file path, optionally
+   *             given as {@code -confFile=path}
    */
   def main(args: Array[String]): Unit =
     run(args).recover:
@@ -242,10 +288,10 @@ object SimilarDocs:
         sys.exit(1)
 
   /**
-   * Executes the command-line workflow with the provided arguments.
+   * Builds the pipeline from the configuration file and runs it.
    *
-   * @param args command-line arguments received by the application
-   * @return result of the complete similarity-processing run
+   * @param args command-line arguments
+   * @return failure of argument parsing, configuration or processing
    */
   private def run(args: Array[String]): Try[Unit] =
     for
@@ -255,10 +301,11 @@ object SimilarDocs:
     yield ()
 
   /**
-   * Parses the command-line configuration file argument.
+   * Reads the configuration file from the only argument, given either as a
+   * plain path or as {@code -confFile=path}.
    *
    * @param args command-line arguments
-   * @return parsed configuration file
+   * @return the configuration file, or a failure carrying the usage text
    */
   private def parseConfigFile(args: Array[String]): Try[File] =
     args.toSeq match
@@ -320,7 +367,13 @@ object SimilarDocs:
     if hasDiceComparatorFor(comparators, searchField) then comparators
     else DiceComparator(searchField, normalize = true, minSimilarity) +: comparators
 
-  /** Indicates whether a Dice comparator covers the indexed field. */
+  /**
+   * Checks whether a Dice comparator already compares a field.
+   *
+   * @param comparators configured comparators
+   * @param fieldName indexed field
+   * @return true when a {@link DiceComparator} has that field name
+   */
   private def hasDiceComparatorFor(comparators: Seq[Comparator],
                                    fieldName: String): Boolean =
     comparators.exists:

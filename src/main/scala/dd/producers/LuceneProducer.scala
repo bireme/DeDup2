@@ -1,5 +1,10 @@
 package dd.producers
 
+import java.nio.file.Paths
+
+import scala.jdk.CollectionConverters.*
+import scala.util.{Failure, Success, Try}
+
 import dd.NGAnalyzer
 import dd.interfaces.{DocsProducer, Document}
 import dd.tools.Tools
@@ -7,10 +12,6 @@ import org.apache.lucene.index.{DirectoryReader, FieldInfos}
 import org.apache.lucene.queryparser.classic.MultiFieldQueryParser
 import org.apache.lucene.search.{IndexSearcher, MatchAllDocsQuery, Query, ScoreDoc}
 import org.apache.lucene.store.FSDirectory
-
-import java.nio.file.Paths
-import scala.jdk.CollectionConverters.*
-import scala.util.{Failure, Success, Try}
 
 /**
  * Produces internal documents stored in a Lucene index.
@@ -35,7 +36,9 @@ class LuceneProducer(indexPath: String,
   private val selectedFields: Option[Set[String]] = fields.map(_.toSet)
 
   /**
-   * Returns matching stored documents as an iterator.
+   * Returns matching stored documents as an iterator. A failed search (for
+   * example an invalid query) is printed to standard error, closes the index
+   * and returns no documents.
    *
    * @return documents selected by `search`, optionally restricted to `fields`
    */
@@ -51,7 +54,14 @@ class LuceneProducer(indexPath: String,
         Console.err.println(s"LuceneProducer/getDocuments/${exception.getMessage}")
         Iterator.empty
 
-  /** Builds the configured query or a query that matches every index document. */
+  /**
+   * Builds the selection query: {@code search} parsed against every indexed
+   * field with the n-gram analyzer, or a match-all query when there is no
+   * search text or no indexed field.
+   *
+   * @return the Lucene query
+   * @throws org.apache.lucene.queryparser.classic.ParseException for invalid query syntax
+   */
   private def buildQuery(): Query =
     search.map(_.trim).filter(_.nonEmpty) match
       case None => MatchAllDocsQuery.INSTANCE
@@ -62,6 +72,9 @@ class LuceneProducer(indexPath: String,
 
   /**
    * Converts one result page entry and continues until all hits are consumed.
+   *
+   * Hits that cannot be read are skipped; the index is closed after the
+   * last hit.
    *
    * @param scoreDocs matching Lucene score documents
    * @param position current score document position
@@ -89,7 +102,7 @@ class LuceneProducer(indexPath: String,
       case None => document
       case Some(names) => document.copy(fields = document.fields.filter(field => names.contains(field._1)))
 
-  /** Closes all resources owned by this producer. */
+  /** Closes the analyzer, the index reader and the directory. */
   private def closeResources(): Unit =
     analyzer.close()
     reader.close()

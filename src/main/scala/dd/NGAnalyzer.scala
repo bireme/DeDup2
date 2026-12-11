@@ -8,6 +8,8 @@ import org.apache.lucene.analysis.{Analyzer, TokenStream, Tokenizer}
  *
  * The analyzer uses Lucene's standard n-gram tokenizer and always applies the
  * shared normalization filter afterward.
+ *
+ * @param ngramSize length of every n-gram, at least 1 (default 3)
  */
 class NGAnalyzer(ngramSize: Int = 3) extends Analyzer:
   require (this.ngramSize >= 1)
@@ -20,10 +22,11 @@ class NGAnalyzer(ngramSize: Int = 3) extends Analyzer:
 
   @Override
   /**
-   * Creates the token stream components for the given field.
+   * Creates the token stream of a field: fixed-size character n-grams
+   * normalized by {@link NormalizeCharFilter}. Every field is analyzed alike.
    *
-   * @param fieldName field name associated with the operation
-   * @return token stream components for the given field
+   * @param fieldName analyzed field (not used)
+   * @return n-gram tokenizer followed by the normalization filter
    */
   def createComponents(fieldName: String): Analyzer.TokenStreamComponents =
     val tokenizer: Tokenizer = new NGramTokenizer(ngramSize, ngramSize)

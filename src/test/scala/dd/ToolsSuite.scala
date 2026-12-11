@@ -1,12 +1,16 @@
 package dd
 
+import java.io.{ByteArrayOutputStream, PrintStream}
+import java.nio.file.Files
+
 import dd.interfaces.{DocsProducer, Document}
 import dd.tools.Tools
 import play.api.libs.json.{JsArray, JsNumber, JsString}
 
-import java.io.{ByteArrayOutputStream, PrintStream}
-import java.nio.file.Files
-
+/**
+ * Tests Tools: Roman numeral conversion, SQL file lists, doc2json grouping
+ * and the messages of createLuceneIndex for documents without an indexed field.
+ */
 class ToolsSuite extends munit.FunSuite:
   test("roman2Indu converts canonical Roman numerals"):
     assertEquals(Tools.roman2Indu("MCMXCIV"), Some(1994))

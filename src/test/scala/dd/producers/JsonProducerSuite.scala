@@ -3,6 +3,10 @@ package dd.producers
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 
+/**
+ * Tests JsonProducer reading files and raw strings, mapped fields,
+ * non-object array entries, and field mapping validation.
+ */
 class JsonProducerSuite extends munit.FunSuite:
   test("JsonProducer loads documents from a JSON file with mapped fields"):
     val jsonFile = Files.createTempFile("dedup2-json-producer", ".json")

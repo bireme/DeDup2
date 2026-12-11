@@ -1,10 +1,11 @@
 package dd.reporters
 
+import java.io.Writer
+
+import scala.util.Try
+
 import dd.interfaces.{CompResult, Document, Reporter, SimilarityStatus}
 import play.api.libs.json.{JsArray, JsNull, JsNumber, JsObject, JsString, JsValue, Json}
-
-import java.io.Writer
-import scala.util.Try
 
 /**
  * Reporter that serializes comparison results as JSON output.
@@ -31,13 +32,14 @@ class JsonReporter(writer: Writer,
   private var closed: Boolean = false
 
   /**
-   * Writes the comparison results.
+   * Appends the pair to the JSON array when it has at least {@code minTrue}
+   * similar results; the array is opened by the first written pair.
    *
-   * @param originalDoc source document used in the comparison
-   * @param currentDoc candidate document being evaluated
-   * @param otherFields additional field names to include in the output
-   * @param results comparison results produced for the document pair
-   * @return result of writing the comparison output
+   * @param originalDoc source document
+   * @param currentDoc candidate document
+   * @param otherFields extra fields written under "fields" as {original, current}
+   * @param results comparator results of the pair; must not be empty
+   * @return failure for empty results or a write error
    */
   override def writeResults(originalDoc: Document,
                             currentDoc: Document,
@@ -50,9 +52,10 @@ class JsonReporter(writer: Writer,
   }
 
   /**
-   * Closes the JSON array and underlying writer.
+   * Closes the JSON array (writing "[]" when no pair was written) and the
+   * writer.
    *
-   * @return result of closing the output resources
+   * @return failure when the writer cannot be written or closed
    */
   override def close(): Try[Unit] =
     Try:
@@ -60,23 +63,24 @@ class JsonReporter(writer: Writer,
       writer.close()
 
   /**
-   * Validates that a report row has comparison results.
+   * Validates that a pair has comparator results.
    *
-   * @param results comparison results produced for the current document pair
-   * @return successful result when the sequence is non-empty
+   * @param results comparator results of the current pair
+   * @return failure with "Empty results sequence" when there is none
    */
   private def requireNonEmpty(results: Seq[CompResult]): Try[Unit] =
     Try:
       require(results.nonEmpty, "Empty results sequence")
 
   /**
-   * Writes the current JSON object when it satisfies the configured threshold.
+   * Writes the pair's JSON object, preceded by "," and a line break after an
+   * earlier object, when it has at least {@code minTrue} {@code yes} results.
    *
-   * @param originalDoc source document used in the comparison
-   * @param currentDoc candidate document being evaluated
-   * @param otherFields additional field names included in the output
-   * @param results comparison results produced for the current document pair
-   * @return result of writing the serialized object when eligible
+   * @param originalDoc source document
+   * @param currentDoc candidate document
+   * @param otherFields extra field names
+   * @param results comparator results of the current pair
+   * @return success when written or skipped; failure when the writer fails
    */
   private def writeRowIfEligible(originalDoc: Document,
                                  currentDoc: Document,
@@ -120,13 +124,13 @@ class JsonReporter(writer: Writer,
     if flushResults then writer.flush()
 
   /**
-   * Serializes the current comparison into one JSON object.
+   * Serializes the current pair into one JSON object.
    *
-   * @param originalDoc source document used in the comparison
-   * @param currentDoc candidate document being evaluated
-   * @param otherFields additional field names included in the output
-   * @param results comparison results produced for the current document pair
-   * @return JSON object ready to be written
+   * @param originalDoc source document
+   * @param currentDoc candidate document
+   * @param otherFields extra field names
+   * @param results comparator results of the current pair
+   * @return {@code {"fields": {...}, "results": [...]}}
    */
   private def serializeRow(originalDoc: Document,
                            currentDoc: Document,
@@ -138,12 +142,13 @@ class JsonReporter(writer: Writer,
     )
 
   /**
-   * Returns the selected extra fields for both documents.
+   * Returns the extra fields of both documents.
    *
-   * @param originalDoc source document used in the comparison
-   * @param currentDoc candidate document being evaluated
-   * @param otherFields additional field names to include in the output
-   * @return JSON values for both sides of each requested field
+   * @param originalDoc source document
+   * @param currentDoc candidate document
+   * @param otherFields extra field names
+   * @return per field, an object {"original": ..., "current": ...} whose
+   *         values join repeated occurrences with "|"
    */
   private def getOtherFields(originalDoc: Document,
                              currentDoc: Document,
@@ -153,7 +158,7 @@ class JsonReporter(writer: Writer,
      *
      * @param doc document whose field is read
      * @param oField field name to collect
-     * @return JSON value containing the field occurrences
+     * @return JSON string with the occurrences joined by "|" (empty when absent)
      */
     def collectField(doc: Document, oField: String): JsValue =
       JsString(doc.fields.filter(_._1.equals(oField)).map(_._2).mkString("|"))
@@ -169,7 +174,8 @@ class JsonReporter(writer: Writer,
    * Serializes one comparison result into JSON.
    *
    * @param result comparison result to serialize
-   * @return JSON representation of the comparison result
+   * @return object with comparator, field, both raw values, both compared
+   *         values (null when absent or empty), similarity and isSimilar
    */
   private def serializeResult(result: CompResult): JsObject =
     Json.obj(
@@ -184,10 +190,10 @@ class JsonReporter(writer: Writer,
     )
 
   /**
-   * Converts a comparison result similarity to JSON.
+   * Converts the status of a comparison result to JSON.
    *
    * @param result comparison result to convert
-   * @return JSON similarity status
+   * @return JSON string "yes", "no" or "undefined"
    */
   private def similarityValue(result: CompResult): JsValue =
     JsString(ReporterSimilarityStatus.displayValue(result))

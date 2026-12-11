@@ -1,9 +1,14 @@
 package dd
 
 import dd.heuristics.{LilacsSasHeuristic, LilacsSasHeuristicThree}
-import dd.interfaces.{CompResult, Document, SimilarityStatus}
 import dd.interfaces.SimilarityStatus.{no, undefined, yes}
+import dd.interfaces.{CompResult, Document, SimilarityStatus}
 
+/**
+ * Tests the decision rules of LilacsSasHeuristic (DOI, URL, retraction
+ * notices, identical or similar titles, empty and different bibliographic
+ * fields) and of LilacsSasHeuristicThree (title, journal and year).
+ */
 class LilacsSasHeuristicSuite extends munit.FunSuite:
   private val candidate: Document = Document(Seq("id" -> "2"))
 
@@ -34,6 +39,11 @@ class LilacsSasHeuristicSuite extends munit.FunSuite:
     CompResult("TestComparator", fieldName, "value", "value", None, None,
       if status == yes then 1.0 else 0.0, status)
 
+  /**
+   * Runs the default SAS heuristic on a fixed candidate.
+   * @param results comparison results
+   * @return the heuristic decision
+   */
   private def isDuplicated(results: Seq[CompResult]): Boolean =
     new LilacsSasHeuristic().isDuplicated(candidate, results)
 
@@ -81,6 +91,14 @@ class LilacsSasHeuristicSuite extends munit.FunSuite:
     untagged.foreach(title => assert(!hasTag(title), title))
 
   test("default SAS heuristic: an article and its retraction notice with the same DOI are not duplicated"):
+    /**
+     * Builds results with a similar DOI, different URL and pages, the given
+     * issue status and the given title texts.
+     * @param original original title
+     * @param current current title
+     * @param issue status of the issue number comparison
+     * @return results to give to the heuristic
+     */
     def withTitles(original: String, current: String, issue: SimilarityStatus): Seq[CompResult] =
       results(no, Map("issue_number" -> issue, "initial_page" -> no), doiStatus = yes).map:
         res => if res.fieldName == "title" then res.copy(originalField = original, currentField = current) else res
@@ -239,6 +257,11 @@ class LilacsSasHeuristicSuite extends munit.FunSuite:
         result("title_serial", journal),
         result("publication_year", year))
 
+  /**
+   * Runs the three-field SAS heuristic on a fixed candidate.
+   * @param results comparison results
+   * @return the heuristic decision
+   */
   private def isThreeDuplicated(results: Seq[CompResult]): Boolean =
     new LilacsSasHeuristicThree().isDuplicated(candidate, results)
 

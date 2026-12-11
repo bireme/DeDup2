@@ -1,28 +1,39 @@
 package server
 
-import dd.{NGAnalyzer, SimilarDocs}
+import java.nio.charset.StandardCharsets
+import java.nio.file.{Files, Path, Paths}
+
+import scala.jdk.CollectionConverters.*
+import scala.util.{Failure, Success, Try, Using}
+
 import dd.configurators.ConfMain
 import dd.finders.{LuceneDocsFinder, ScoredDocument}
 import dd.interfaces.Document
+import dd.{NGAnalyzer, SimilarDocs}
 import jakarta.servlet.http.{HttpServlet, HttpServletRequest, HttpServletResponse}
-import org.apache.lucene.document.{Field, StoredField, TextField, Document as LuceneDocument}
+import org.apache.lucene.document.{Document as LuceneDocument, Field, StoredField, TextField}
 import org.apache.lucene.index.{DirectoryReader, IndexWriter, IndexWriterConfig, SegmentInfos}
 import org.apache.lucene.store.FSDirectory
 import org.eclipse.jetty.ee11.servlet.{ServletContextHandler, ServletHolder}
 import org.eclipse.jetty.server.Server as JettyServer
 import play.api.libs.json.{JsArray, JsNull, JsNumber, JsObject, JsString, JsValue, Json}
 
-import java.nio.charset.StandardCharsets
-import java.nio.file.{Files, Path, Paths}
-import scala.jdk.CollectionConverters.*
-import scala.util.{Failure, Success, Try, Using}
-
+/**
+ * Jetty HTTP server of the DeDup2 JSON services, under the context path
+ * /DeDup2: the services at /DeDup2/services/..., the documentation page at
+ * /DeDup2/ and the user manual at /DeDup2/manual.html.
+ */
 object Services:
+  /** Port used when --port is not given. */
   private val DefaultPort = 7071
 
   /**
-   * Starts the HTTP server exposing the DeDup2 JSON services.
-   * @param args optional server command-line arguments
+   * Starts the HTTP server and blocks until it stops. Schemas are read from
+   * the directory in the "services.confDir" system property ("conf") and
+   * indexes from "services.indexesDir" ("indexes").
+   *
+   * @param args nothing, or {@code --port=<port>} (default 7071)
+   * @throws IllegalArgumentException for invalid arguments
    */
   def main(args: Array[String]): Unit =
     val port = parsePort(args).fold(error => throw new IllegalArgumentException(error), identity)
@@ -50,7 +61,8 @@ object Services:
   /**
    * Parses the optional server port argument.
    * @param args server command-line arguments
-   * @return parsed port or an error message
+   * @return the positive port, 7071 without arguments, or the error message
+   *         (usage text for unknown arguments)
    */
   private def parsePort(args: Array[String]): Either[String, Int] =
     args.toSeq match
@@ -70,7 +82,12 @@ object Services:
 private final class ResourceServlet(resource: String,
                                     contentType: String) extends HttpServlet:
 
-  /** Writes the resource, or 404 when it is missing. */
+  /**
+   * Writes the whole resource with HTTP 200, or 404 when it is missing.
+   *
+   * @param request HTTP request (not used)
+   * @param response HTTP response
+   */
   override def doGet(request: HttpServletRequest,
                      response: HttpServletResponse): Unit =
     Option(getClass.getResourceAsStream(resource)) match
@@ -83,6 +100,14 @@ private final class ResourceServlet(resource: String,
       case None =>
         response.sendError(HttpServletResponse.SC_NOT_FOUND, s"Missing resource $resource")
 
+/**
+ * Servlet of the JSON services: list schemas and indexes, read a schema,
+ * search duplicates, insert, delete and optimize index documents. Index
+ * changes are serialized by a lock shared by the servlet.
+ *
+ * @param confDirectory directory of the schemas (conf/<schema>.cfg)
+ * @param indexesDirectory directory of the Lucene indexes
+ */
 private final class ServicesServlet(confDirectory: Path,
                                     indexesDirectory: Path) extends HttpServlet:
   private val ConfigExtension = ".cfg"
@@ -108,15 +133,25 @@ private final class ServicesServlet(confDirectory: Path,
   private val DefaultMaxDocs = 1000
   private val indexLock = new Object
 
-  /** Invalid client request, answered with HTTP 400. */
+  /**
+   * Invalid client request, answered with HTTP 400.
+   *
+   * @param message error message returned to the client
+   */
   private final class RequestError(message: String) extends IllegalArgumentException(message)
 
-  /** Dispatches POST requests to the matching service. */
+  /**
+   * Dispatches POST requests: /duplicates (form body only, otherwise 415)
+   * and /put/<schema>/<id>; any other path answers 404.
+   *
+   * @param request HTTP request
+   * @param response HTTP response
+   */
   override def doPost(request: HttpServletRequest,
                       response: HttpServletResponse): Unit =
     Option(request.getPathInfo).getOrElse("") match
       case PostDuplicatesPath =>
-        if Option(request.getContentType).exists(_.toLowerCase.startsWith(FormContentType)) then
+        if Option(request.getContentType).exists(_.toLowerCase(java.util.Locale.ROOT).startsWith(FormContentType)) then
           writeDuplicates(request, response, "duplicates")
         else
           writeJson(response, HttpServletResponse.SC_UNSUPPORTED_MEDIA_TYPE, Json.obj("STATUS" -> "ERROR",
@@ -127,7 +162,14 @@ private final class ServicesServlet(confDirectory: Path,
       case other =>
         writeJson(response, HttpServletResponse.SC_NOT_FOUND, errorJson(s"Unknown service: $other"))
 
-  /** Dispatches GET requests to the matching service. */
+  /**
+   * Dispatches GET requests: /schemas, /indexes, /schema/<name>,
+   * /delete/<index>/<id>, /optimize/<index> and /get/duplicates. POST-only
+   * paths answer 405 with an "Allow: POST" header; unknown paths answer 404.
+   *
+   * @param request HTTP request
+   * @param response HTTP response
+   */
   override def doGet(request: HttpServletRequest,
                      response: HttpServletResponse): Unit =
     Option(request.getPathInfo).getOrElse("") match
@@ -152,21 +194,24 @@ private final class ServicesServlet(confDirectory: Path,
    * files directly in it are listed: the self-check schemas in conf/self are
    * not services schemas, and a schema name cannot hold a '/', so they are
    * not reachable by the other services either.
-   * @return sorted configuration names without the .cfg extension
+   * @return sorted configuration names without the .cfg extension, or a
+   *         failure when the directory cannot be listed
    */
   private def schemas(): Try[Seq[String]] =
     listNames(confDirectory, path => Files.isRegularFile(path) && path.getFileName.toString.endsWith(ConfigExtension))
       .map(_.map(_.stripSuffix(ConfigExtension)))
 
   /**
-   * Lists the Lucene index directories available in the indexes directory.
-   * @return sorted index directory names
+   * Lists the directories of the indexes directory (not checked to be indexes).
+   * @return sorted directory names, or a failure when it cannot be listed
    */
   private def indexes(): Try[Seq[String]] =
     listNames(indexesDirectory, Files.isDirectory(_))
 
   /**
-   * Writes the JSON content of conf/<schemaName>.cfg.
+   * Writes the JSON content of conf/<schemaName>.cfg without credentials
+   * (see {@link withoutHiddenFields}): 400 for a name that leaves the conf
+   * directory, 404 for an unknown schema, 500 for invalid JSON.
    * @param response HTTP response
    * @param schemaName configuration name without the .cfg extension
    */
@@ -189,7 +234,8 @@ private final class ServicesServlet(confDirectory: Path,
 
   /**
    * Deletes the documents whose id field equals the requested value and
-   * writes the resulting STATUS.
+   * writes the resulting STATUS: "OK" (200), "NOT FOUND" (404) or "ERROR"
+   * (500, also for an invalid path or index name).
    * @param response HTTP response
    * @param arguments request path after /delete/, in the form <index>/<id>
    */
@@ -214,7 +260,9 @@ private final class ServicesServlet(confDirectory: Path,
    * Optimizes an index, merging all its segments into one (Lucene
    * forceMerge(1)), which also physically removes the deleted documents, as
    * the legacy DeDup GET /optimize/{database} service does. It may take long
-   * on large indexes; searches running meanwhile keep working.
+   * on large indexes; searches running meanwhile keep working. Answers the
+   * segment counts before and after, 400 for an invalid or unknown index,
+   * 500 for other errors.
    * @param response HTTP response
    * @param indexName request path after /optimize/, the index name
    */
@@ -235,9 +283,10 @@ private final class ServicesServlet(confDirectory: Path,
                   Json.obj("STATUS" -> "ERROR", "MESSAGE" -> Option(error.getMessage).getOrElse(error.toString)))
 
   /**
-   * Merges the segments of an index into a single one and commits.
+   * Merges the segments of an index into a single one and commits, holding
+   * the index lock.
    * @param path Lucene index path
-   * @return number of segments before and after the merge
+   * @return number of segments before and after the merge, or the Lucene failure
    */
   private def optimizeIndex(path: Path): Try[(Int, Int)] =
     indexLock.synchronized:
@@ -271,9 +320,11 @@ private final class ServicesServlet(confDirectory: Path,
    * The id field is stored but not indexed, so matching documents are found by
    * scanning the stored fields instead of using a term query.
    *
+   * Runs under the index lock and commits only when something was deleted.
+   *
    * @param path Lucene index path
-   * @param id id value to delete
-   * @return number of deleted documents
+   * @param id id value to delete (compared after trimming the stored value)
+   * @return number of deleted documents, or the Lucene failure
    */
   private def deleteById(path: Path,
                          id: String): Try[Int] =
@@ -314,12 +365,13 @@ private final class ServicesServlet(confDirectory: Path,
         .map(leaf.docBase + _)
 
   /**
-   * Inserts a new document, built from the JSON request body, and writes the
-   * resulting STATUS.
+   * Inserts a new document, built from the JSON request body, into the index
+   * named in the schema (finder.lucene.index) and writes the resulting
+   * STATUS: "OK" (201), "ALREADY EXISTS" (409) when the id is present, or
+   * "ERROR" with a message (400 for client errors, 500 otherwise).
+   *
    * @param request HTTP request whose body is a JSON object with the document fields
    * @param response HTTP response
-   * The document goes into the index named in the schema
-   * (finder.lucene.index).
    * @param arguments request path after /put/, in the form <schema>/<id>
    */
   private def writePut(request: HttpServletRequest,
@@ -348,7 +400,13 @@ private final class ServicesServlet(confDirectory: Path,
         Console.err.println(s"Services/put/$arguments: ${error.getMessage}")
         writeJson(response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, Json.obj("STATUS" -> "ERROR", "MESSAGE" -> error.getMessage))
 
-  /** Resolves an index named by the client; invalid names answer HTTP 400. */
+  /**
+   * Resolves an index named by the client (see {@link indexPath}).
+   *
+   * @param indexName index directory name from the request
+   * @return the index path, or a {@link RequestError} (HTTP 400) for an
+   *         invalid or unknown index
+   */
   private def requestIndexPath(indexName: String): Try[Path] =
     indexPath(indexName).recoverWith:
       case error: IllegalArgumentException => Failure(RequestError(error.getMessage.stripPrefix("requirement failed: ")))
@@ -360,7 +418,8 @@ private final class ServicesServlet(confDirectory: Path,
    * (HTTP 500), not a client error.
    * @param schemaName configuration name, used in the error message
    * @param schema fields and index of the schema
-   * @return index path
+   * @return index path, or an IllegalStateException (HTTP 500) when it is
+   *         missing or not an index
    */
   private def schemaIndexPath(schemaName: String,
                               schema: SchemaFields): Try[Path] =
@@ -434,27 +493,49 @@ private final class ServicesServlet(confDirectory: Path,
   /**
    * Rejects the legacy database parameter: the index now comes from the
    * schema, and silently ignoring it could hide a wrong client call.
+   *
+   * @param parameters request parameters
+   * @return a {@link RequestError} when "database" is present
    */
   private def rejectDatabaseParameter(parameters: Seq[(String, Seq[String])]): Try[Unit] =
     if parameters.exists(_._1 == DatabaseParameter) then
       Failure(RequestError(s"Parameter $DatabaseParameter is no longer accepted: the index is the one named in the schema"))
     else Success(())
 
-  /** Reads the non-empty values of a required, possibly repeated, parameter. */
+  /**
+   * Reads the non-empty values of a required, possibly repeated, parameter.
+   *
+   * @param parameters request parameters
+   * @param name parameter name
+   * @return trimmed distinct values, or a {@link RequestError} when there is none
+   */
   private def parameterValues(parameters: Seq[(String, Seq[String])],
                               name: String): Try[Seq[String]] =
     val values = parameters.collect { case (`name`, values) => values }.flatten.map(_.trim).filter(_.nonEmpty)
     if values.isEmpty then Failure(RequestError(s"Missing parameter: $name"))
     else Success(values.distinct)
 
-  /** Reads a required parameter that must have exactly one value. */
+  /**
+   * Reads a required parameter that must have exactly one (distinct) value.
+   *
+   * @param parameters request parameters
+   * @param name parameter name
+   * @return the trimmed value, or a {@link RequestError} when it is missing
+   *         or has several values
+   */
   private def singleParameter(parameters: Seq[(String, Seq[String])],
                               name: String): Try[String] =
     parameterValues(parameters, name).flatMap:
       case Seq(value) => Success(value)
       case _ => Failure(RequestError(s"Parameter $name must have a single value"))
 
-  /** Reads the optional quantity parameter, a positive integer. */
+  /**
+   * Reads the optional quantity parameter, a positive integer.
+   *
+   * @param parameters request parameters
+   * @return the quantity, 10 when absent, or a {@link RequestError} for an
+   *         invalid value
+   */
   private def quantityParameter(parameters: Seq[(String, Seq[String])]): Try[Int] =
     if !parameters.exists(_._1 == QuantityParameter) then Success(DefaultQuantity)
     else
@@ -469,7 +550,9 @@ private final class ServicesServlet(confDirectory: Path,
    *
    * @param parameters request parameters
    * @param schema fields accepted by the schema
-   * @return document with the search field first
+   * @return document with the search field first (its occurrences joined by
+   *         spaces), or a {@link RequestError} for unknown parameters or an
+   *         empty search field
    */
   private def queryDocument(parameters: Seq[(String, Seq[String])],
                             schema: SchemaFields): Try[Document] =
@@ -493,8 +576,9 @@ private final class ServicesServlet(confDirectory: Path,
    *
    * @param indexes requested index names and paths
    * @param config schema search options
-   * @param document document to be compared
-   * @return candidates found in all indexes
+   * @param document document to be compared; its first field is the query
+   * @return candidates found in all indexes, in ranking order per index, or
+   *         the first index or search failure
    */
   private def findDuplicates(indexes: Seq[(String, Path)],
                              config: ConfMain.SearchConfig,
@@ -516,11 +600,22 @@ private final class ServicesServlet(confDirectory: Path,
                 found ++ accepted.map(Duplicate(name, _)).toSeq
             finally finder.close()
 
-  /** Splits values on //@// (ignoring the surrounding spaces), as the legacy DeDup does. */
+  /**
+   * Splits values on //@// (ignoring the surrounding spaces), as the legacy DeDup does.
+   *
+   * @param values field or parameter values
+   * @return all occurrences, empty ones included
+   */
   private def occurrences(values: Seq[String]): Seq[String] =
     values.flatMap(_.split(" *" + java.util.regex.Pattern.quote(OccurrenceSeparator) + " *", -1))
 
-  /** One occurrence becomes a JSON string, several become a JSON array. */
+  /**
+   * Converts values into JSON: one occurrence becomes a JSON string, several
+   * become a JSON array.
+   *
+   * @param values field or parameter values
+   * @return JSON string or array of strings
+   */
   private def occurrencesJson(values: Seq[String]): JsValue =
     occurrences(values) match
       case Seq(value) => JsString(value)
@@ -530,6 +625,9 @@ private final class ServicesServlet(confDirectory: Path,
    * Echoes the request parameters as the legacy DeDup does: keys in
    * alphabetical order, "id":"?" added when the request has no id, and
    * values split on //@// (one occurrence as a string, several as an array).
+   *
+   * @param parameters request parameters
+   * @return the echoed parameters
    */
   private def parametersJson(parameters: Seq[(String, Seq[String])]): JsObject =
     val withId = if parameters.exists(_._1 == IdField) then parameters else parameters :+ (IdField -> Seq("?"))
@@ -538,6 +636,10 @@ private final class ServicesServlet(confDirectory: Path,
   /**
    * Converts a candidate into JSON. Repeated fields, or values holding
    * occurrences separated by //@//, become arrays, as in the legacy DeDup.
+   *
+   * @param duplicate candidate and the index where it was found
+   * @return object with "score", "similarity" and "database" (as strings)
+   *         followed by the document fields in their original order
    */
   private def duplicateJson(duplicate: Duplicate): JsObject =
     val header = Seq(
@@ -552,17 +654,28 @@ private final class ServicesServlet(confDirectory: Path,
     val order = duplicate.found.document.fields.map(_._1).distinct.filter(fields.contains)
     JsObject(header.map((name, value) => name -> JsString(value)) ++ order.map(name => name -> occurrencesJson(fields(name))))
 
-  /** Splits the put request path into schema and document id. */
+  /**
+   * Splits the put request path into schema and document id.
+   *
+   * @param arguments path after /put/
+   * @return (schema, trimmed id), or a {@link RequestError} when either is
+   *         empty or the id contains "/"
+   */
   private def putArguments(arguments: String): Try[(String, String)] =
     arguments.split("/", 2) match
       case Array(schemaName, id) if schemaName.nonEmpty && id.trim.nonEmpty && !id.contains('/') =>
         Success((schemaName, id.trim))
       case _ => Failure(RequestError(s"Invalid put request, expected put/<schema>/<id>: $arguments"))
 
-  /** Accepts only JSON request bodies. */
+  /**
+   * Accepts only JSON request bodies.
+   *
+   * @param request HTTP request
+   * @return a {@link RequestError} unless the Content-Type starts with application/json
+   */
   private def requireJsonContent(request: HttpServletRequest): Try[Unit] =
     val contentType = Option(request.getContentType).getOrElse("")
-    if contentType.toLowerCase.startsWith(JsonContentType) then Success(())
+    if contentType.toLowerCase(java.util.Locale.ROOT).startsWith(JsonContentType) then Success(())
     else Failure(RequestError(s"Content-Type must be $JsonContentType, got: $contentType"))
 
   /**
@@ -580,7 +693,9 @@ private final class ServicesServlet(confDirectory: Path,
    * field, the comparator fields, the reporter otherFields, dbase and id)
    * and the directory name of its finder.lucene.index.
    * @param schemaName configuration name without the .cfg extension
-   * @return fields and index of the schema
+   * @return fields and index of the schema; a {@link RequestError} for an
+   *         invalid or unknown name; another failure for invalid JSON or a
+   *         schema without search field or index
    */
   private def schemaFields(schemaName: String): Try[SchemaFields] =
     val baseDirectory = confDirectory.toAbsolutePath.normalize
@@ -597,6 +712,15 @@ private final class ServicesServlet(confDirectory: Path,
         val indexName = (json \ "finder" \ "lucene" \ "index").asOpt[String].map(_.trim).filter(_.nonEmpty)
           .flatMap(index => Option(Paths.get(index).getFileName)).map(_.toString)
           .getOrElse(throw IllegalStateException(s"Schema $schemaName has no finder.lucene.index"))
+        /**
+         * Collects a key of every entry of a configuration array, such as
+         * the "fieldName" of every comparator.
+         *
+         * @param section root array name: "comparators" or "reporters"
+         * @param key key read inside each entry's single block; a string or
+         *            an array of strings
+         * @return the values found, in order
+         */
         def elementValues(section: String, key: String): Seq[String] =
           (json \ section).asOpt[JsArray].toSeq.flatMap(_.value).flatMap:
             case element: JsObject => element.values.toSeq.flatMap: specification =>
@@ -615,7 +739,9 @@ private final class ServicesServlet(confDirectory: Path,
    * @param body JSON request body
    * @param id document id taken from the request path
    * @param schema fields accepted by the schema
-   * @return document fields, with id first
+   * @return document fields, with id first, or a {@link RequestError} for a
+   *         non-object body, unknown fields, an id that differs from the
+   *         path, an empty search field or an unsupported value type
    */
   private def documentFields(body: JsValue,
                              id: String,
@@ -629,6 +755,15 @@ private final class ServicesServlet(confDirectory: Path,
       if unknown.nonEmpty then
         throw RequestError(s"Fields not in schema: ${unknown.mkString(", ")}. Allowed: ${schema.allowed.toSeq.sorted.mkString(", ")}")
 
+      /**
+       * Converts a JSON value into field text.
+       *
+       * @param field field name, used in the error message
+       * @param value JSON value
+       * @return the string, the number as text, or the non-empty array
+       *         elements joined with //@//
+       * @throws RequestError for booleans, objects and nested nulls
+       */
       def text(field: String, value: JsValue): String =
         value match
           case JsString(str) => str
@@ -656,7 +791,8 @@ private final class ServicesServlet(confDirectory: Path,
    * @param id document id
    * @param searchField indexed field
    * @param fields document fields
-   * @return true when inserted, false when the id already exists
+   * @return true when inserted (and committed), false when the id already
+   *         exists, or the Lucene failure
    */
   private def insertDocument(path: Path,
                              id: String,
@@ -678,7 +814,8 @@ private final class ServicesServlet(confDirectory: Path,
         !exists
 
   /**
-   * Removes credential elements, at any nesting level, from a JSON value.
+   * Removes credential elements (user, pswd, password and credentials,
+   * ignoring case), at any nesting level, from a JSON value.
    * @param json JSON value to sanitize
    * @return JSON value without the hidden fields
    */
@@ -686,11 +823,17 @@ private final class ServicesServlet(confDirectory: Path,
     json match
       case JsObject(fields) =>
         JsObject(fields.collect:
-          case (name, value) if !HiddenFields.contains(name.toLowerCase) => name -> withoutHiddenFields(value))
+          case (name, value) if !HiddenFields.contains(name.toLowerCase(java.util.Locale.ROOT)) => name -> withoutHiddenFields(value))
       case JsArray(values) => JsArray(values.map(withoutHiddenFields))
       case other => other
 
-  /** Lists the sorted names of the directory entries accepted by the filter. */
+  /**
+   * Lists the sorted names of the directory entries accepted by the filter.
+   *
+   * @param directory directory to list
+   * @param accept filter of the entries
+   * @return sorted file names, or a failure when the directory cannot be listed
+   */
   private def listNames(directory: Path,
                         accept: Path => Boolean): Try[Seq[String]] =
     Using(Files.list(directory)):
@@ -700,7 +843,14 @@ private final class ServicesServlet(confDirectory: Path,
         .toSeq
         .sorted
 
-  /** Writes a JSON object holding a single named array, or an error response. */
+  /**
+   * Writes {@code {"<element>": [...]}} with HTTP 200, or {@code {"error": ...}}
+   * with HTTP 500 when the names could not be read.
+   *
+   * @param response HTTP response
+   * @param element name of the array
+   * @param names listed names
+   */
   private def writeList(response: HttpServletResponse,
                         element: String,
                         names: Try[Seq[String]]): Unit =
@@ -708,10 +858,21 @@ private final class ServicesServlet(confDirectory: Path,
       case Success(values) => writeJson(response, HttpServletResponse.SC_OK, Json.obj(element -> values))
       case Failure(error) => writeJson(response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, errorJson(error.getMessage))
 
-  /** Builds the JSON body used for error responses. */
+  /**
+   * Builds the JSON body used for error responses of the listing services.
+   *
+   * @param message error message
+   * @return {@code {"error": message}}
+   */
   private def errorJson(message: String): JsObject = Json.obj("error" -> message)
 
-  /** Writes a JSON response with the given HTTP status. */
+  /**
+   * Writes a compact JSON response in UTF-8 with the given HTTP status.
+   *
+   * @param response HTTP response
+   * @param status HTTP status code
+   * @param body JSON body
+   */
   private def writeJson(response: HttpServletResponse,
                         status: Int,
                         body: JsValue): Unit =

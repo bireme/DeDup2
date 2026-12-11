@@ -1,5 +1,10 @@
 package dd.producers
 
+/**
+ * Tests MysqlProducer without a database: JSON field mapping lines, JSON
+ * value grouping and document splitting (getJsonSeq), and splitting of
+ * repetitive fields.
+ */
 class MysqlProducerSuite extends munit.FunSuite:
   test("parseJsonFieldMappingLine uses SQL column name when output field is omitted"):
     assertEquals(
@@ -112,3 +117,37 @@ class MysqlProducerSuite extends munit.FunSuite:
         Seq("subject" -> "Ultrasound")
       )
     )
+
+  test("splitRepetitive treats the separator as literal text"):
+    /**
+     * Splits a repetitive "title" value.
+     * @param content raw column value
+     * @param sep literal separator
+     * @return occurrences
+     */
+    def split(content: String, sep: String): Seq[String] =
+      MysqlProducer.splitRepetitive("title", content, Some(Set("title")), Some(sep))
+
+    assertEquals(split("a//@//b", "//@//"), Seq("a", "b"))
+    // Regular-expression characters split only where they occur.
+    assertEquals(split("a|b", "|"), Seq("a", "b"))
+    assertEquals(split("a.b.c", "."), Seq("a", "b", "c"))
+    assertEquals(split("a+b", "+"), Seq("a", "b"))
+    assertEquals(split("a$b", "$"), Seq("a", "b"))
+
+  test("splitRepetitive drops empty occurrences and keeps one empty value"):
+    /**
+     * Splits a repetitive "title" value on "//@//".
+     * @param content raw column value
+     * @return occurrences
+     */
+    def split(content: String): Seq[String] =
+      MysqlProducer.splitRepetitive("title", content, Some(Set("title")), Some("//@//"))
+
+    assertEquals(split("a//@////@//b//@//"), Seq("a", "b"))
+    assertEquals(split("//@//"), Seq(""))
+    assertEquals(split(""), Seq(""))
+
+  test("splitRepetitive keeps fields that are not repetitive"):
+    assertEquals(MysqlProducer.splitRepetitive("author", "a|b", Some(Set("title")), Some("|")), Seq("a|b"))
+    assertEquals(MysqlProducer.splitRepetitive("title", "a|b", None, None), Seq("a|b"))

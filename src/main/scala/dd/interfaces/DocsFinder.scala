@@ -11,13 +11,14 @@ import scala.util.Try
  */
 trait DocsFinder:
   /**
-   * Finds the documents that match the given query.
+   * Searches the candidate documents similar to a source text.
    *
-   * @param searchField field used to find the query
-   * @param query main query string used to search for documents
-   * @param auxQuery optional secondary query used to refine the search
-   * @param maxDocs maximum number of documents to retrieve
-   * @return result containing the produced documents
+   * @param searchField indexed field searched
+   * @param query text of the source document's search field
+   * @param auxQuery optional extra query (e.g. a filter on another field) that
+   *                 candidates must also match
+   * @param maxDocs maximum number of candidates returned, best first
+   * @return producer of the candidates, or a failure when the search fails
    */
   def findDocs(searchField: String,
                query: String,
@@ -25,16 +26,19 @@ trait DocsFinder:
                maxDocs: Int = 1000): Try[DocsProducer]
 
   /**
-   * Returns the configured search field, if any.
-   * @return configured search field when available
+   * Returns the field this finder searches by default.
+   * @return the search field, or None when the finder has no fixed field
    */
   def getSearchField: Option[String]
   
-  /** Returns the configured minimum similarity threshold, when available. */
+  /**
+   * Returns the lowest search score accepted for a candidate.
+   * @return the threshold, or None when every hit is accepted
+   */
   def getMinSimilarity: Option[Double]
 
   /**
-   * Closes the underlying resources.
-   * @return result of closing the underlying resources
+   * Releases the index or connection used by the finder.
+   * @return failure when the resources cannot be closed
    */
   def close(): Try[Unit]

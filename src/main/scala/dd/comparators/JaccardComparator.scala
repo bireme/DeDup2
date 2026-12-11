@@ -3,7 +3,14 @@ package dd.comparators
 import dd.tools.StringSimilarity.Jaccard
 import dd.tools.Tools
 
-/** Comparator based on Jaccard similarity of distinct words. */
+/**
+ * Comparator based on the Jaccard similarity of the sets of distinct words.
+ * Word order and repeated words do not affect the score.
+ *
+ * @param fieldName document field compared
+ * @param normalize true to fold the text and replace non-alphanumerics with spaces
+ * @param minSimilarity lowest Jaccard similarity (0.0 to 1.0) considered similar
+ */
 class JaccardComparator(fieldName: String,
                         normalize: Boolean,
                         minSimilarity: Double)

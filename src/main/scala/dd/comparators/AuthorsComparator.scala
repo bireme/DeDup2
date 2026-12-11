@@ -1,17 +1,17 @@
 package dd.comparators
 
+import java.io.StringReader
+import java.util.regex.Pattern
+
+import scala.io.Source
+import scala.jdk.CollectionConverters.*
+import scala.util.{Failure, Success, Try, Using}
+
 import dd.interfaces.{CompResult, Comparator, Document, PreparedComparator, SimilarityStatus}
 import dd.tools.StringSimilarity.DiceCoefficient
 import dd.tools.StringSimilarity.DiceCoefficient.Bigrams
+import dd.tools.Tools
 import org.apache.commons.csv.CSVFormat
-
-import java.io.StringReader
-import java.text.Normalizer
-import java.text.Normalizer.Form
-import java.util.regex.Pattern
-import scala.jdk.CollectionConverters.*
-import scala.io.Source
-import scala.util.{Failure, Success, Try, Using}
 
 /**
  * Comparator specialized in matching author lists with normalization.
@@ -37,6 +37,10 @@ import scala.util.{Failure, Success, Try, Using}
  * "Sociedad de Genética de Chile") that the character comparison of personal
  * names does not weigh enough. When only one of the names has a comma, the
  * personal-name comparison is kept.
+ *
+ * @param fieldName document field with the authors; values may hold several
+ *                  authors separated by {@code occSeparator} or by ";"
+ * @param occSeparator separator of the authors inside one field value
  */
 class AuthorsComparator(fieldName: String,
                         occSeparator: String = "//@//") extends Comparator:
@@ -82,11 +86,13 @@ class AuthorsComparator(fieldName: String,
     currentDoc => compareAuthors(original, documentAuthors(currentDoc))
 
   /**
-   * Compares the input documents and returns the comparison result.
+   * Compares the author lists of two documents (see the class description).
+   * Prefer {@link prepare} to compare one source with many candidates.
    *
-   * @param originalDoc source document used in the comparison
-   * @param currentDoc candidate document being evaluated
-   * @return comparison result describing the evaluated documents
+   * @param originalDoc source document
+   * @param currentDoc candidate document
+   * @return score 1 and {@code yes}, score 0 and {@code no}, or score 0 and
+   *         {@code undefined} for unknown authors; the raw lists are reported
    */
   override def compare(originalDoc: Document,
                        currentDoc: Document): CompResult =
@@ -95,18 +101,22 @@ class AuthorsComparator(fieldName: String,
   /**
    * Compares the authors of two documents.
    *
+   * The shorter list is matched against the longer one; sizes that differ by
+   * more than 50% give {@code no} without comparing names.
+   *
    * @param original authors of the source document
    * @param current authors of the candidate document
-   * @return comparison result describing the evaluated documents
+   * @return {@code undefined} when either side is empty or anonymous,
+   *         otherwise {@code yes} or {@code no}
    */
   private def compareAuthors(original: Authors,
                              current: Authors): CompResult =
     /**
      * Builds a comparison result for the current author sets.
      *
-     * @param score score assigned to the generated comparison result
-     * @param status final similarity status for the generated comparison result
-     * @return comparison result created for the current author sets
+     * @param score 1 for similar lists, 0 otherwise
+     * @param status decision for the pair
+     * @return result with the raw author lists and no compared values
      */
     def buildResult(score: Int,
                     status: SimilarityStatus): CompResult =
@@ -133,8 +143,10 @@ class AuthorsComparator(fieldName: String,
   /**
    * Extracts the raw and normalized authors of a document.
    *
+   * A raw name without a comma is marked as an institution.
+   *
    * @param document document that provides the input values
-   * @return authors of the document
+   * @return raw names joined by {@code occSeparator} and the normalized authors
    */
   private def documentAuthors(document: Document): Authors =
     val (rawAuthors, normalizedAuthors) = getAuthors(fieldName, document)
@@ -155,12 +167,14 @@ class AuthorsComparator(fieldName: String,
       if isInstitution then AuthorsComparator.significantWords(name) else Seq.empty)
 
   /**
-   * Extracts and normalizes the authors stored in the selected field.
+   * Extracts and normalizes the authors of every value of a field.
    *
-   * @param fieldName field name associated with the operation
+   * @param fieldName field holding the authors
    * @param document document that provides the input values
-   * @param fixOccSeparator whether occurrence separators should be normalized before splitting
-   * @return raw and normalized author sequences
+   * @param fixOccSeparator true to split each value by {@code occSeparator} or,
+   *                        when absent, by ";"; false to split only by
+   *                        {@code occSeparator}, ignoring surrounding spaces
+   * @return raw author names and their normalized forms, index by index
    */
   private def getAuthors(fieldName: String,
                          document: Document,
@@ -176,7 +190,15 @@ class AuthorsComparator(fieldName: String,
 
     (rawAuthors, normalizedAuthors)
 
-  /** Extracts normalized author names from a document field. */
+  /**
+   * Splits one field value into raw author names: by the occurrence
+   * separator when present, otherwise by ";" (CSV rules, so quoted names may
+   * contain ";"), otherwise the whole trimmed value.
+   *
+   * @param field field value
+   * @param authorSeparator occurrence separator
+   * @return raw author names; none for an empty value
+   */
   private def getAuthors(field: String,
                          authorSeparator: String): Seq[String] =
     if field.isEmpty then Seq[String]()
@@ -185,46 +207,49 @@ class AuthorsComparator(fieldName: String,
     else Seq(field.trim)
 
   /**
-   * Splits an author field into non-empty semicolon-separated values.
+   * Splits an author field by ";" with CSV rules (quotes respected).
    *
    * @param field author field value
-   * @return non-empty author values
+   * @return trimmed author values, empty ones included
    */
   private def separateBySemicolon(field: String): Seq[String] =
     semicolonFormat.parse(new StringReader(field)).asScala.head.asScala.toSeq.map(_.trim)
 
   /**
-   * Normalizes an author name for comparison.
+   * Normalizes an author name for comparison: "Surname, Given names" is
+   * reordered to "Given names Surname", repeated spaces are collapsed, the
+   * text is folded (see {@link Tools.foldText}) and periods are removed, so
+   * "Silva, J. A." becomes "j a silva".
    *
-   * @param author author value to inspect
-   * @return normalized author value
+   * @param author raw author name
+   * @return normalized author name
    */
   private def normalizeAuthorName(author: String): String =
     val trimmedName: String = AuthorsComparator.RepeatedSpaces.matcher(author).replaceAll(" ").trim
     val invertedName: Array[String] = AuthorsComparator.Comma.split(trimmedName, 2)
     val orderedName: String = (if invertedName.length == 2 then invertedName.reverse else invertedName).mkString(" ")
 
-    AuthorsComparator.Diacritics.matcher(Normalizer.normalize(orderedName.toLowerCase(), Form.NFD))
-      .replaceAll("")
-      .replace(".", "")
+    Tools.foldText(orderedName).replace(".", "")
 
   /**
-   * Checks whether an equivalent author exists in the given sequence.
+   * Checks whether a similar author exists in the other list.
    *
-   * @param author author value to inspect
-   * @param others candidate values checked against the input author
-   * @return true when an equivalent author is found, false otherwise
+   * @param author author of the shorter list
+   * @param others authors of the longer list
+   * @return true when {@link isSimilar} accepts one of them
    */
   private def existSimilar(author: Author,
                            others: Seq[Author]): Boolean =
     others.exists(isSimilar(_, author))
 
   /**
-   * Checks whether the provided values should be considered similar.
+   * Checks whether two authors are the same: two institutions by word
+   * similarity (at least {@code InstitutionSimilarityThreshold}), any other
+   * combination by {@link isPersonSimilar}.
    *
-   * @param author1 first author value to compare
-   * @param author2 second author value to compare
-   * @return true when the provided values are considered similar, false otherwise
+   * @param author1 first author
+   * @param author2 second author
+   * @return true when the authors are considered the same
    */
   private def isSimilar(author1: Author,
                         author2: Author): Boolean =
@@ -237,9 +262,14 @@ class AuthorsComparator(fieldName: String,
    * Checks whether two personal names should be considered similar,
    * comparing their characters (Dice coefficient of bigrams).
    *
-   * @param author1 first author value to compare
-   * @param author2 second author value to compare
-   * @return true when the provided values are considered similar, false otherwise
+   * Two-word names starting with the same letter need only 0.4 (tolerates
+   * abbreviated given names, as "j silva" and "joao silva"); other names
+   * need 0.5.
+   *
+   * @param author1 first author
+   * @param author2 second author
+   * @return true when both names are empty or the Dice similarity reaches
+   *         the applicable threshold
    */
   private def isPersonSimilar(author1: Author,
                               author2: Author): Boolean =
@@ -254,11 +284,11 @@ class AuthorsComparator(fieldName: String,
       similarity >= generalSimilarityThreshold
 
   /**
-   * Returns the similarity score for the provided values.
+   * Computes the Dice coefficient of the precomputed bigrams of two names.
    *
-   * @param author1 first value to compare
-   * @param author2 second value to compare
-   * @return similarity score for the provided values
+   * @param author1 first author
+   * @param author2 second author
+   * @return 0 when only one name is empty, otherwise the Dice coefficient
    */
   private def getSimilarity(author1: Author,
                             author2: Author): Double =
@@ -266,16 +296,17 @@ class AuthorsComparator(fieldName: String,
     else DiceCoefficient.score(author1.bigrams, author2.bigrams)
 
 /**
- * Command-line utility that evaluates author-list similarity line by line.
+ * Rules shared by {@link AuthorsComparator} instances (anonymous authors,
+ * list sizes, institution words) and a command-line utility that evaluates
+ * author-list similarity line by line.
  *
- * Each input line is expected to contain two author lists separated by `|`,
+ * Each input line of the utility contains two author lists separated by `|`,
  * allowing quick manual inspection of cases that are not considered similar by
  * the comparator implementation.
  */
 object AuthorsComparator:
   private val RepeatedSpaces: Pattern = Pattern.compile(" {2,}")
   private val Comma: Pattern = Pattern.compile(" *, *")
-  private val Diacritics: Pattern = Pattern.compile("[\\p{InCombiningDiacriticalMarks}]")
 
   /**
    * Author strings used when the authors are unknown (anonymous), in lower
@@ -292,7 +323,7 @@ object AuthorsComparator:
    * @return {@code true} when the authors must be treated as empty
    */
   private[dd] def isEmptyAuthors(authors: String): Boolean =
-    val normalized: String = withoutAccents(authors.trim.toLowerCase)
+    val normalized: String = withoutAccents(authors.trim.toLowerCase(java.util.Locale.ROOT))
     normalized.isEmpty || AnonymousAuthors.contains(normalized)
 
   /** Minimum word similarity for two institutions to be the same. */
@@ -350,14 +381,27 @@ object AuthorsComparator:
                                  words2: Seq[String]): Double =
     if words1.isEmpty || words2.isEmpty then if name1 == name2 then 1.0 else 0.0
     else
+      /**
+       * Checks whether a word has an equal or similar word in the other name.
+       *
+       * @param word word of one name
+       * @param others significant words of the other name
+       * @return true when a word is equal or has Dice similarity of at least
+       *         {@code WordSimilarityThreshold}
+       */
       def matches(word: String, others: Seq[String]): Boolean =
         others.exists(other => other == word || DiceCoefficient.score(word, other) >= WordSimilarityThreshold)
       val matched: Int = words1.count(matches(_, words2)) + words2.count(matches(_, words1))
       matched.toDouble / (words1.length + words2.length)
 
-  /** Lower-case text without accents. */
+  /**
+   * Folds a text for comparison (see {@link Tools.foldText}).
+   *
+   * @param text text to fold
+   * @return lower-case text without accents
+   */
   private def withoutAccents(text: String): String =
-    Diacritics.matcher(Normalizer.normalize(text, Form.NFD)).replaceAll("")
+    Tools.foldText(text)
 
   /**
    * Checks whether two author lists have sizes that allow them to be similar:
@@ -388,20 +432,16 @@ object AuthorsComparator:
   private[dd] def maxUnmatchedAuthors(shorterSize: Int): Int =
     if shorterSize >= MinAuthorsToTolerateUnmatched then 1 else 0
 
-  /**
-   * Prints the command usage information and exits.
-   * @return no value; this method terminates the application
-   */
+  /** Usage text of the command-line utility, returned as the error of a missing argument. */
   private val usageMessage: String =
     """Identify if two lists of authors are similar. The authors are separated by ';'
       |usage: AuthorsComparator <authorsFileName>
       |where the each line of the file has the following pattern: <author1>;<author2>;...|<authorx1>;<authorx2>;...""".stripMargin
 
   /**
-   * Entry point used when the utility is executed from the command line.
+   * Command-line entry point; prints the error (or the usage) on failure.
    *
-   * @param args command-line arguments received by the utility
-   * @return no value; this method delegates to the main workflow
+   * @param args the input file name
    */
   def main(args: Array[String]): Unit =
     run(args) match
@@ -409,10 +449,11 @@ object AuthorsComparator:
       case Failure(exception) => Console.err.println(exception.getMessage)
 
   /**
-   * Executes the command-line workflow for the authors comparator tool.
+   * Compares the author lists of every line of the input file, skipping
+   * blank lines and lines starting with "#".
    *
-   * @param args command-line arguments received by the utility
-   * @return result of processing the provided input file
+   * @param args the input file name
+   * @return failure when the file name is missing or the file cannot be read
    */
   private def run(args: Array[String]): Try[Unit] =
     args.headOption match
@@ -423,10 +464,10 @@ object AuthorsComparator:
         Failure(IllegalArgumentException(usageMessage))
 
   /**
-   * Processes one command-line input pair and prints non-similar author lists.
+   * Compares the two author lists of a line and prints both lists, followed
+   * by a blank line, when they are not similar.
    *
-   * @param line input line containing two author lists separated by a pipe
-   * @return no value; this method writes diagnostic output when needed
+   * @param line two author lists, each separated by ";", joined by "|"
    */
   private def processLine(line: String): Unit =
     line.split("\\|", 2) match

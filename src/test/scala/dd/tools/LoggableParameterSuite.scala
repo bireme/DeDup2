@@ -1,5 +1,9 @@
 package dd.tools
 
+/**
+ * Tests that passwords are hidden in logged parameters and how
+ * mySqlCredentials reads the credentials file and command-line options.
+ */
 class LoggableParameterSuite extends munit.FunSuite:
   test("loggableParameter hides passwords and keeps the other values"):
     assertEquals(Tools.loggableParameter("mySqlPassword", "secret"), "***")

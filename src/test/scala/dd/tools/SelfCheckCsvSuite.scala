@@ -1,10 +1,10 @@
 package dd.tools
 
-import dd.SelfCheckDuplicated
-import dd.producers.CSVProducer
-
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+
+import dd.SelfCheckDuplicated
+import dd.producers.CSVProducer
 
 /** CSV written by SQL2CSV and read by SelfCheckDuplicated with a configurable separator. */
 class SelfCheckCsvSuite extends munit.FunSuite:

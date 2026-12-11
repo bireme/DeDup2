@@ -4,15 +4,19 @@ import dd.interfaces.{CompResult, Document, Heuristics}
 import dd.tools.Util
 import dd.tools.Util.*
 
-/** Applies the LILACS/Sas Source rules to MongoDB documents. */
+/**
+ * LILACS/Sas Source rule: detects duplicated journal issues (sources) rather
+ * than articles.
+ */
 class LilacsSasSourceHeuristic extends Heuristics:
   /**
-   * Classifies a document pair using serial-title, ISSN, volume, issue, and
-   * publication-year comparator results.
+   * Counts how many of ISSN, volume_serial, issue_number and publication_year
+   * have raw values present and equal in both documents.
    *
-   * @param doc document associated with the comparison pair
+   * @param doc candidate document of the pair; null is never duplicated
    * @param results comparator results for the pair
-   * @return {@code true} when the pair satisfies a Source duplicate rule
+   * @return {@code true} when at least 3 of the 4 fields match and the journal
+   *         titles (title_serial) are identical, or when all 4 match otherwise
    */
   override def isDuplicated(doc: Document, results: Seq[CompResult]): Boolean =
     if doc == null then false

@@ -1,10 +1,10 @@
 package dd
 
+import scala.util.Try
+
 import dd.configurators.ConfMain.{ConfiguredReporter, SimilarDocsConfig}
 import dd.finders.LuceneDocsFinder
-import dd.interfaces.{Comparator, Document, DocsProducer, Reporter}
-
-import scala.util.Try
+import dd.interfaces.{Comparator, DocsProducer, Document, Reporter}
 
 /**
  * Convenience wrapper around `SimilarDocs` configured for a Lucene index.
@@ -12,6 +12,16 @@ import scala.util.Try
  * This class wires the Lucene-specific finder with the shared similarity
  * pipeline so callers can instantiate the comparison flow directly from Lucene
  * configuration parameters without assembling a JSON file.
+ *
+ * @param luceneIndex path of the Lucene index searched for candidates
+ * @param filters comparators applied to every candidate
+ * @param reporters destinations of the compared pairs
+ * @param auxQuery optional extra query the candidates must match
+ * @param maxDocs maximum candidates per source; the finder default when None
+ * @param otherFields extra fields written by every reporter
+ * @param searchField indexed field searched with the source's value
+ * @param minSimilarity lowest Levenshtein-Jaccard similarity between the
+ *                      search fields of the source and of a candidate
  */
 class LuceneSimDocs(luceneIndex: String,
                     filters: Seq[Comparator],
@@ -34,10 +44,18 @@ class LuceneSimDocs(luceneIndex: String,
     )
   )
 
-  /** Processes and reports similar documents for the supplied source document. */
+  /**
+   * Searches, compares and reports the candidates of one source document.
+   *
+   * @param originalDoc source document; must have a value in {@code searchField}
+   * @return failure when the search or a reporter fails
+   */
   def processSimilars(originalDoc: Document): Try[Unit] =
     delegate.processSimilars(originalDoc)
 
-  /** Closes the delegated similarity pipeline. */
+  /**
+   * Closes the Lucene index and the reporters.
+   * @return the first failure while closing
+   */
   def close(): Try[Unit] =
     delegate.close()

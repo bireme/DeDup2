@@ -1,8 +1,8 @@
 package dd.tools
 
-import dd.interfaces.{CompResult, SimilarityStatus}
-
 import scala.util.Try
+
+import dd.interfaces.{CompResult, SimilarityStatus}
 
 /** Shared comparison helpers used by document heuristics. */
 object Util:
@@ -22,7 +22,7 @@ object Util:
     def ~=(other: Double): Boolean = math.abs(value - other) < Epsilon
 
   /**
-   * Returns the similarity score for a comparator field.
+   * Returns the similarity score of the first result for a field.
    *
    * @param results comparator results to search
    * @param fieldName comparator field name
@@ -32,11 +32,12 @@ object Util:
     results.find(_.fieldName == fieldName).map(_.similarity).getOrElse(0.0)
 
   /**
-   * Returns both values for a comparator field.
+   * Returns the raw values of both documents for a field, as stored in the
+   * first result for it.
    *
    * @param results comparator results to search
    * @param fieldName comparator field name
-   * @return original and current values, or two empty values when absent
+   * @return source and candidate raw values, or two empty values when absent
    */
   def values(results: Seq[CompResult], fieldName: String): (String, String) =
     results.find(_.fieldName == fieldName)
@@ -66,6 +67,14 @@ object Util:
       .exists(_.isSimilar == SimilarityStatus.undefined)
 
 
+  /**
+   * Returns whether the comparator marked the specified field as different.
+   *
+   * @param results comparator results to search
+   * @param fieldName comparator field name
+   * @return {@code true} only when the field result is {@code no}; false when
+   *         the field has no result
+   */
   def isNo(results: Seq[CompResult], fieldName: String): Boolean =
     results.find(_.fieldName == fieldName)
       .exists(_.isSimilar == SimilarityStatus.no)
@@ -113,7 +122,12 @@ object Util:
         else UrlIdentity.status(originalUrls, currentUrls)
       case None => SimilarityStatus.undefined
 
-  /** Splits a field value into its non-empty URL occurrences. */
+  /**
+   * Splits a field value into its URL occurrences.
+   *
+   * @param value field value with occurrences separated by "//@//"; may be null
+   * @return trimmed non-empty occurrences
+   */
   private def splitUrls(value: String): Seq[String] =
     Option(value).toSeq
       .flatMap(_.split(OccSeparator))
@@ -121,10 +135,10 @@ object Util:
       .filter(_.nonEmpty)
 
   /**
-   * Parses a textual similarity value.
+   * Parses a similarity read back from a report, after trimming it.
    *
-   * @param value textual similarity value
-   * @return parsed similarity, or {@code NaN} when the value is invalid
+   * @param value similarity as text, e.g. "0.85"
+   * @return parsed similarity, or {@code NaN} when the text is not a number
    */
   def parseSimilarity(value: String): Double =
     Try(value.trim.toDouble).getOrElse(Double.NaN)

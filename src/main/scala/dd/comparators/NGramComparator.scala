@@ -10,6 +10,10 @@ import dd.tools.Tools
  * This comparator serializes the configured field values, optionally applies
  * normalization, and computes an n-gram similarity score to determine whether
  * the compared documents satisfy the configured matching threshold.
+ *
+ * @param fieldName document field compared
+ * @param normalize true to keep only folded letters and digits before comparing
+ * @param minSimilarity lowest n-gram score (at most 1.0) considered similar
  */
 class NGramComparator(fieldName: String,
                       normalize: Boolean,
@@ -19,11 +23,13 @@ class NGramComparator(fieldName: String,
   val fieldSeparator: String = "¦"
   
   /**
-   * Compares the input documents and returns the comparison result.
+   * Joins the trimmed field values of each document with "¦", optionally
+   * normalizes them and scores them with {@link NGram.score}.
    *
-   * @param originalDoc source document used in the comparison
-   * @param currentDoc candidate document being evaluated
-   * @return comparison result describing the evaluated documents
+   * @param originalDoc source document
+   * @param currentDoc candidate document
+   * @return {@code yes}/{@code no} against {@code minSimilarity}, or score 0 and
+   *         {@code undefined} when either (normalized) value is empty
    */
   override def compare(originalDoc: Document,
                        currentDoc: Document): CompResult =

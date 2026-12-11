@@ -2,7 +2,14 @@ package dd.comparators
 
 import dd.tools.StringSimilarity.Levenshtein
 
-/** Comparator based on normalized Levenshtein similarity. */
+/**
+ * Comparator based on the Levenshtein edit distance, converted into a
+ * similarity between 0.0 and 1.0 relative to the longer string.
+ *
+ * @param fieldName document field compared
+ * @param normalize true to keep only folded letters and digits before comparing
+ * @param minSimilarity lowest similarity (0.0 to 1.0) considered similar
+ */
 class LevenshteinComparator(fieldName: String,
                             normalize: Boolean,
                             minSimilarity: Double)

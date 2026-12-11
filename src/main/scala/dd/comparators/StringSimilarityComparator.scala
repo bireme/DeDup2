@@ -6,11 +6,19 @@ import dd.tools.Tools
 /**
  * Common comparator implementation for configurable string similarities.
  *
+ * <p>The trimmed values of the field are joined with "¦", optionally
+ * normalized, and compared with the subclass algorithm. The pair is
+ * {@code yes} when the score reaches {@code minSimilarity}, {@code no} below
+ * it, and {@code undefined} (score 0) when either normalized value is empty.</p>
+ *
  * <p>Field extraction, normalization and the algorithm-specific
  * preprocessing ({@code P}) of the source document run only once per
  * {@link prepare} call, and are reused for every candidate document.</p>
  *
  * @tparam P preprocessed representation consumed by the similarity algorithm
+ * @param fieldName document field compared
+ * @param normalize true to apply {@link normalizeValue} before comparing
+ * @param minSimilarity lowest score (at most 1.0) considered similar
  */
 abstract class StringSimilarityComparator[P](val fieldName: String,
                                              val normalize: Boolean,
@@ -41,10 +49,12 @@ abstract class StringSimilarityComparator[P](val fieldName: String,
   protected def similarity(left: P, right: P): Double
 
   /**
-   * Normalizes a field before calculating similarity.
+   * Normalizes a field before calculating similarity. By default applies
+   * {@link Tools.normalizeStr} (letters and digits only) when {@code normalize}
+   * is true; word-based subclasses override it to keep word boundaries.
    *
-   * @param value field value to normalize
-   * @return normalized value
+   * @param value joined field value
+   * @return normalized value, or the value unchanged when normalization is off
    */
   protected def normalizeValue(value: String): String =
     if normalize then Tools.normalizeStr(value) else value
@@ -80,21 +90,25 @@ abstract class StringSimilarityComparator[P](val fieldName: String,
     currentDoc => compareValues(original, fieldValue(currentDoc))
 
   /**
-   * Compares the configured field values from two documents.
+   * Compares the configured field of two documents. To compare one source
+   * against many candidates, prefer {@link prepare}, which processes the
+   * source only once.
    *
    * @param originalDoc source document
    * @param currentDoc candidate document
-   * @return structured comparison result
+   * @return result with the raw and normalized values, the score and the status
    */
   override def compare(originalDoc: Document, currentDoc: Document): CompResult =
     prepare(originalDoc).compare(currentDoc)
 
   /**
-   * Builds the comparison result for two processed field values.
+   * Builds the comparison result for two processed field values: score and
+   * {@code yes}/{@code no} against {@code minSimilarity}, or score 0 and
+   * {@code undefined} when either value has no preprocessed form (empty).
    *
    * @param original source document field value
    * @param current candidate document field value
-   * @return structured comparison result
+   * @return result with the raw and normalized values, the score and the status
    */
   private def compareValues(original: FieldValue, current: FieldValue): CompResult =
     val (score, status) = (original.preprocessed, current.preprocessed) match

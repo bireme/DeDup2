@@ -1,11 +1,16 @@
 package dd.reporters
 
+import java.io.StringWriter
+
 import _root_.dd.interfaces.{CompResult, Document, SimilarityStatus}
 import play.api.libs.json.{JsArray, JsNull, Json}
 
-import java.io.StringWriter
-
+/**
+ * Tests JsonReporter output: valid JSON, empty values, the minTrue threshold,
+ * immediate flushing and pretty printing.
+ */
 class JsonReporterSuite extends munit.FunSuite:
+  /** StringWriter that counts its flush calls. */
   private class FlushCountingWriter extends StringWriter:
     var flushCount: Int = 0
 

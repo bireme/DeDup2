@@ -3,7 +3,16 @@ package dd.comparators
 import dd.tools.StringSimilarity.LevenshteinJaccard
 import dd.tools.Tools
 
-/** Comparator based on weighted Levenshtein and word-Jaccard similarity. */
+/**
+ * Comparator that combines character-level Levenshtein similarity with
+ * word-level Jaccard similarity ({@code 0.6 * Levenshtein + 0.4 * Jaccard},
+ * see {@link LevenshteinJaccard.score}), so both small typos and reordered
+ * words are tolerated.
+ *
+ * @param fieldName document field compared
+ * @param normalize true to fold the text and replace non-alphanumerics with spaces
+ * @param minSimilarity lowest combined score (0.0 to 1.0) considered similar
+ */
 class LevenshteinJaccardComparator(fieldName: String,
                                    normalize: Boolean,
                                    minSimilarity: Double)

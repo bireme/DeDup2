@@ -1,15 +1,16 @@
 package dd.producers
 
-import dd.interfaces.{DocsProducer, Document}
-import dd.tools.Tools
-import org.apache.commons.csv.{CSVFormat, CSVParser, CSVRecord}
-
 import java.io.{Reader, StringReader}
 import java.nio.charset.Charset
 import java.nio.file.{Files, InvalidPathException, Path}
+
 import scala.annotation.tailrec
 import scala.jdk.CollectionConverters.IteratorHasAsScala
 import scala.util.{Failure, Success, Try, Using}
+
+import dd.interfaces.{DocsProducer, Document}
+import dd.tools.Tools
+import org.apache.commons.csv.{CSVFormat, CSVParser, CSVRecord}
 
 /**
  * CSV-backed document producer used by the processing pipeline.
@@ -32,8 +33,13 @@ class CSVProducer(csv: String,
                   fieldSeparator: Char = Tools.DefaultCsvFieldSeparator,
                   csvFileEncoding: String = "utf-8") extends DocsProducer:
   /**
-   * Returns the produced documents.
-   * @return iterator of produced documents
+   * Parses the CSV lazily (values trimmed, empty lines ignored, header
+   * skipped when {@code hasHeader}). Records that do not fit the schema are
+   * reported on standard error and skipped; an error opening the source is
+   * reported and yields no documents. The parser is closed after the last
+   * record.
+   *
+   * @return lazy iterator of one document per valid record
    */
   override def getDocuments: Iterator[Document] =
     Try:
@@ -71,12 +77,12 @@ class CSVProducer(csv: String,
         StringReader(csvInput)
 
   /**
-   * Builds the lazy list of produced documents.
+   * Builds the lazy list of documents, closing the parser after the last one.
    *
    * @param parser CSV parser that provides the records
    * @param schema mapping between positions and field names
    * @param iterator remaining CSV records to transform
-   * @return lazy list of produced documents
+   * @return lazy list of the valid documents
    */
   private def getDocumentsLazy(parser: CSVParser,
                                schema: Map[Int,String],
@@ -89,14 +95,14 @@ class CSVProducer(csv: String,
         LazyList.empty
 
   /**
-   * Reads the next valid document from the CSV iterator.
+   * Reads the next valid document from the CSV iterator, skipping (and
+   * reporting on standard error) the records that cannot be converted.
    *
    * @param schema mapping between positions and field names
    * @param iterator remaining CSV records to transform
-   * @return next successfully converted document when available
+   * @return next converted document, or None at the end of the input
    */
   @tailrec
-  /** Reads and converts the next CSV record into an internal document. */
   private def nextDocument(schema: Map[Int, String],
                            iterator: Iterator[CSVRecord]): Option[Document] =
     if !iterator.hasNext then None
@@ -108,11 +114,13 @@ class CSVProducer(csv: String,
           nextDocument(schema, iterator)
 
   /**
-   * Converts a CSV record into the internal document representation.
+   * Converts a CSV record into a document with the schema fields in column
+   * order. Columns absent from the schema are ignored.
    *
-   * @param schema mapping between positions and field names
+   * @param schema mapping between 0-based positions and field names
    * @param record CSV record currently being processed
-   * @return result containing the converted document
+   * @return the document, or a failure when a schema position exceeds the
+   *         number of columns of the record
    */
   private def buildDocument(schema: Map[Int, String],
                             record: CSVRecord): Try[Document] =
@@ -126,10 +134,10 @@ class CSVProducer(csv: String,
       Document(fields)
 
   /**
-   * Closes the CSV parser once the lazy stream has been fully consumed.
+   * Closes the CSV parser once the lazy stream has been fully consumed,
+   * ignoring close errors.
    *
-   * @param parser parser instance associated with the current input stream
-   * @return no value; this method closes the parser for cleanup
+   * @param parser parser of the current input
    */
   private def closeParser(parser: CSVParser): Unit =
     Using(parser)(_.close())

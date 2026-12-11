@@ -1,5 +1,15 @@
 package dd.tools
 
+import java.io.File
+import java.nio.file.Path
+import java.text.Normalizer
+import java.text.Normalizer.Form
+import java.util.Locale
+import java.util.regex.Pattern
+
+import scala.jdk.CollectionConverters.IteratorHasAsScala
+import scala.util.{Failure, Success, Try}
+
 import dd.interfaces.{DocsProducer, Document}
 import org.apache.lucene.analysis.Analyzer
 import org.apache.lucene.document
@@ -7,14 +17,6 @@ import org.apache.lucene.document.{Field, StoredField, TextField}
 import org.apache.lucene.index.{IndexWriter, IndexWriterConfig}
 import org.apache.lucene.store.{Directory, FSDirectory}
 import play.api.libs.json.{JsArray, JsObject, JsString, JsValue, Json}
-
-import java.io.File
-import java.nio.file.Path
-import java.text.Normalizer
-import java.text.Normalizer.Form
-import java.util.regex.Pattern
-import scala.jdk.CollectionConverters.IteratorHasAsScala
-import scala.util.{Failure, Success, Try}
 
 /**
  * Shared utility functions used across indexing, conversion, and serialization.
@@ -36,7 +38,7 @@ object Tools:
    * @return the value itself, or "***" for secrets
    */
   def loggableParameter(name: String, value: String): String =
-    val lower: String = name.toLowerCase
+    val lower: String = name.toLowerCase(java.util.Locale.ROOT)
     if lower.contains("password") || lower == "pswd" then "***" else value
 
   /** Credentials profile used when -credentials is not informed. */
@@ -63,11 +65,14 @@ object Tools:
           (fileUser, filePassword) => (user.getOrElse(fileUser), password.getOrElse(filePassword))
 
   /**
-   * Parses command-line options, accepting arguments optionally surrounded by
-   * matching single or double quotes.
+   * Parses command-line options of the form {@code -name=value} (spaces around
+   * "=" allowed) and {@code --flag}; a flag is stored with an empty value. An
+   * argument surrounded by matching single or double quotes is unquoted first.
+   * A later occurrence of the same option overrides an earlier one.
    *
    * @param args command-line arguments
-   * @return parsed option names and values
+   * @return option names (without the leading dashes) mapped to their values,
+   *         or a failure when an argument cannot be parsed
    */
   def parseCommandLineArgs(args: Array[String]): Try[Map[String, String]] =
     Try:
@@ -85,9 +90,9 @@ object Tools:
           else map + (split(0).substring(1) -> split(1))
 
   // Patterns compiled once: the normalizers run for every compared document pair.
-  private val NonAlphanumeric: Pattern = Pattern.compile("[^a-z0-9]")
+  private val NonAlphanumeric: Pattern = Pattern.compile("[^\\p{L}\\p{N}]")
   private val Marks: Pattern = Pattern.compile("\\p{M}")
-  private val NonAlphanumericOrSpace: Pattern = Pattern.compile("[^a-z0-9\\s]")
+  private val NonAlphanumericOrSpace: Pattern = Pattern.compile("[^\\p{L}\\p{N}\\s]")
   private val Spaces: Pattern = Pattern.compile("\\s+")
   private val RomanNumeral: Pattern = Pattern.compile(
     "^(M{0,3})(CM|CD|D?C{0,3})(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})$",
@@ -95,23 +100,52 @@ object Tools:
   )
 
   /**
-   * Normalizes a string for comparison.
+   * Lower-case letters that Unicode decomposition does not turn into a base
+   * letter plus accent, with their usual Latin transliteration.
+   */
+  private val SpecialLetters: Map[Char, String] = Map(
+    'ø' -> "o", 'ß' -> "ss", 'æ' -> "ae", 'œ' -> "oe", 'ł' -> "l", 'đ' -> "d",
+    'ð' -> "d", 'þ' -> "th", 'ħ' -> "h", 'ı' -> "i"
+  )
+
+  /**
+   * Base of every text normalization: lower case independent of the JVM
+   * locale, special letters transliterated (see {@code SpecialLetters}),
+   * compatibility forms decomposed (NFKD: ligatures such as "ﬁ", full-width
+   * and superscript characters) and accents removed. Letters of other
+   * alphabets (Greek, Cyrillic, etc.) are kept. Punctuation and spaces are
+   * kept.
+   *
+   * @param in text to fold
+   * @return folded text
+   */
+  def foldText(in: String): String =
+    val lower: String = in.toLowerCase(Locale.ROOT)
+    val transliterated: String =
+      if !lower.exists(SpecialLetters.contains) then lower
+      else lower.flatMap(char => SpecialLetters.getOrElse(char, char.toString))
+    Marks.matcher(Normalizer.normalize(transliterated, Form.NFKD)).replaceAll("")
+
+  /**
+   * Normalizes a string for comparison: folded text (see {@link foldText})
+   * keeping only letters and digits.
    *
    * @param in input string to normalize
    * @return normalized string value
    */
   def normalizeStr(in: String): String =
-    NonAlphanumeric.matcher(Normalizer.normalize(in.trim().toLowerCase, Form.NFD)).replaceAll("")
+    NonAlphanumeric.matcher(foldText(in.trim())).replaceAll("")
 
   /**
-   * Normalizes text while preserving word boundaries for word-based comparisons.
+   * Normalizes text while preserving word boundaries for word-based
+   * comparisons: folded text (see {@link foldText}) with every character
+   * that is not a letter or digit replaced by a space.
    *
    * @param in input string to normalize
-   * @return lowercase ASCII text with single spaces between words
+   * @return lowercase text with single spaces between words
    */
   def normalizeWordsStr(in: String): String =
-    val withoutMarks: String = Marks.matcher(Normalizer.normalize(in.toLowerCase, Form.NFD)).replaceAll("")
-    val onlyWords: String = NonAlphanumericOrSpace.matcher(withoutMarks).replaceAll(" ")
+    val onlyWords: String = NonAlphanumericOrSpace.matcher(foldText(in)).replaceAll(" ")
     Spaces.matcher(onlyWords).replaceAll(" ").trim
 
   /**
@@ -142,10 +176,11 @@ object Tools:
       .sum
 
   /**
-   * Parses a comma-separated SQL file list.
+   * Splits the {@code sqlfs} parameter into SQL file paths. Commas may be
+   * escaped as "\," (as some shells require); blank entries are dropped.
    *
-   * @param sqlfs raw sqlfs parameter value
-   * @return non-empty SQL file paths
+   * @param sqlfs raw sqlfs parameter value, e.g. "a.sql, b.sql"
+   * @return trimmed file paths, or a failure when the list has no file
    */
   def parseSqlFileList(sqlfs: String): Try[Seq[String]] =
     Try:
@@ -154,13 +189,20 @@ object Tools:
       files
 
   /**
-   * Creates a Lucene index from the produced documents.
+   * Creates (or extends) a Lucene index with every document of a producer.
    *
-   * @param producer document producer used as the indexing source
-   * @param indexPath target path of the Lucene index
-   * @param fieldToIndex document field indexed for similarity searches
-   * @param analyzer value of analyzer
-   * @return result of creating the Lucene index
+   * Only {@code fieldToIndex} is analyzed and searchable (stored as well); the
+   * other fields are stored without indexing. A document whose indexed field is
+   * blank is still added, without that field, and reported on standard error.
+   * Progress is printed every 100,000 documents and the index is merged into a
+   * single segment at the end.
+   *
+   * @param producer source of the documents to index
+   * @param indexPath directory of the Lucene index
+   * @param fieldToIndex field analyzed for the similarity searches
+   * @param analyzer analyzer of {@code fieldToIndex}, normally an {@link dd.NGAnalyzer}
+   * @param append true to add to an existing index, false to recreate it
+   * @return failure when the index cannot be opened or written
    */
   def createLuceneIndex(producer: DocsProducer,
                         indexPath: String,
@@ -214,10 +256,11 @@ object Tools:
       directory.close()
 
   /**
-   * Converts a Lucene document into the internal document model.
+   * Converts a Lucene document into the internal document model, keeping every
+   * stored field (repeated fields included) in index order.
    *
-   * @param ldoc value of ldoc
-   * @return internal document created from the Lucene document
+   * @param ldoc Lucene document read from an index
+   * @return document with the (name, string value) pairs of the stored fields
    */
   def doc2doc(ldoc: org.apache.lucene.document.Document): Document =
     val fields: Seq[(String, String)] = ldoc.iterator.asScala.map:
@@ -226,11 +269,14 @@ object Tools:
     Document(fields)
 
   /**
-   * Converts an internal document into JSON.
+   * Converts an internal document into a JSON object. Values of a repeated
+   * field are grouped into an array; values that start with "[" or "{" and
+   * parse as JSON are embedded as JSON, the others become trimmed strings.
    *
-   * @param doc document to insert or serialize
-   * @param allFldsAreArray whether every JSON field should be emitted as an array
-   * @return JSON representation of the internal document
+   * @param doc document to serialize
+   * @param allFldsAreArray true to emit every field as an array, false to emit
+   *                        single-valued fields as plain values
+   * @return JSON object with one key per field name
    */
   def doc2json(doc: Document,
                allFldsAreArray: Boolean = false): JsValue =

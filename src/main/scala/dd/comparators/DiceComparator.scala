@@ -10,6 +10,10 @@ import dd.tools.StringSimilarity.DiceCoefficient.Bigrams
  * optionally normalizes the resulting strings, and computes a similarity score
  * using the Dice coefficient to decide whether the documents should match.
  * The bigrams of the source document are computed once per {@code prepare}.
+ *
+ * @param fieldName document field compared
+ * @param normalize true to keep only folded letters and digits before comparing
+ * @param minSimilarity lowest Dice coefficient (0.0 to 1.0) considered similar
  */
 class DiceComparator(fieldName: String,
                      normalize: Boolean,

@@ -1,12 +1,13 @@
 package dd.producers
 
-import dd.interfaces.{DocsProducer, Document}
-import play.api.libs.json.{JsArray, JsBoolean, JsNull, JsNumber, JsObject, JsString, JsValue, Json}
-
 import java.nio.file.{Files, Path}
+
 import scala.annotation.tailrec
 import scala.io.Source
 import scala.util.{Failure, Success, Try, Using}
+
+import dd.interfaces.{DocsProducer, Document}
+import play.api.libs.json.{JsArray, JsBoolean, JsNull, JsNumber, JsObject, JsString, JsValue, Json}
 
 /**
  * JSON-backed document producer used by the processing pipeline.
@@ -27,8 +28,12 @@ class JsonProducer(input: String,
     fields.map(_.map(JsonProducer.parseFieldMapping(_).get))
 
   /**
-   * Returns the produced documents.
-   * @return iterator of produced documents
+   * Parses the whole input and converts its objects lazily. Elements that are
+   * not objects, or cannot be converted, are reported on standard error and
+   * skipped; an unreadable or invalid input is reported and yields no
+   * documents.
+   *
+   * @return lazy iterator of one document per JSON object
    */
   override def getDocuments: Iterator[Document] =
     Try:
@@ -46,10 +51,10 @@ class JsonProducer(input: String,
         Iterator.empty
 
   /**
-   * Builds the lazy list of produced documents.
+   * Builds the lazy list of the documents that can be converted.
    *
    * @param iterator remaining JSON values to transform
-   * @return lazy list of produced documents
+   * @return lazy list of the converted documents
    */
   private def getDocumentsLazy(iterator: Iterator[JsValue]): LazyList[Document] =
     nextDocument(iterator) match
@@ -57,18 +62,13 @@ class JsonProducer(input: String,
       case None => LazyList.empty
 
   /**
-   * Reads the next valid document from the JSON iterator.
-   *
-   * @param iterator remaining JSON values to transform
-   * @return next successfully converted document when available
-   */
-  @tailrec
-  /**
-   * Reads and converts the next JSON object from the input iterator.
+   * Reads the next convertible JSON object, skipping (and reporting on
+   * standard error) non-object values and conversion errors.
    *
    * @param iterator remaining JSON values
-   * @return next converted document, when available
+   * @return next converted document, or None at the end of the input
    */
+  @tailrec
   private def nextDocument(iterator: Iterator[JsValue]): Option[Document] =
     if !iterator.hasNext then None
     else
@@ -87,6 +87,7 @@ class JsonProducer(input: String,
  * Helper functions used by JsonProducer and its tests.
  */
 private[producers] object JsonProducer:
+  /** Separator of the values joined into one field (arrays, multiple matches). */
   val DefaultFieldSeparator = "¦"
 
   /**
@@ -105,6 +106,7 @@ private[producers] object JsonProducer:
    * @param input JSON file path or raw JSON content
    * @param encoding file character encoding
    * @return raw JSON content
+   * @throws java.io.IOException when the file exists but cannot be read
    */
   private def readInput(input: String,
                         encoding: String): String =
@@ -120,7 +122,8 @@ private[producers] object JsonProducer:
    *
    * When field mappings are provided, only mapped values are emitted and the
    * configured order is preserved. Without mappings, all top-level JSON fields
-   * are emitted using their original names.
+   * are emitted using their original names. A path that does not exist gives
+   * an empty value; several values are joined with "¦".
    *
    * @param obj JSON object to convert
    * @param fields optional configured field mappings
@@ -193,7 +196,7 @@ private[producers] object JsonProducer:
    * expand into repeated internal fields.
    *
    * @param values resolved JSON values
-   * @return serialized field value
+   * @return values joined with "¦"
    */
   private def valuesToField(values: Seq[JsValue]): String =
     val strings = values.flatMap(valueToStrings)
@@ -206,7 +209,7 @@ private[producers] object JsonProducer:
    * recursively so the caller can join them with the configured field separator.
    *
    * @param value JSON value to serialize
-   * @return string representation values derived from the input
+   * @return one string per scalar value (null becomes ""), objects as compact JSON
    */
   private def valueToStrings(value: JsValue): Seq[String] =
     value match

@@ -1,17 +1,23 @@
 package dd
 
-import com.sun.net.httpserver.{HttpExchange, HttpServer}
-import dd.comparators.{UrlElement, UrlsComparator}
-import dd.heuristics.LilacsSasHeuristic
-import dd.tools.{UrlIdentity, Util}
-import dd.interfaces.{CompResult, Document, SimilarityStatus}
-import dd.interfaces.SimilarityStatus.{no, undefined, yes}
-
 import java.net.{InetSocketAddress, URI}
 import java.nio.charset.StandardCharsets
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 
+import com.sun.net.httpserver.{HttpExchange, HttpServer}
+import dd.comparators.{UrlElement, UrlsComparator}
+import dd.heuristics.LilacsSasHeuristic
+import dd.interfaces.SimilarityStatus.{no, undefined, yes}
+import dd.interfaces.{CompResult, Document, SimilarityStatus}
+import dd.tools.{UrlIdentity, Util}
+
+/**
+ * Tests the URL identity layers against a local HTTP server: identifiers in
+ * the URL, redirects to the same address, citation DOI and canonical address,
+ * visible text and identical bodies; also retries, unavailable URLs, and the
+ * URL decision inside UrlsComparator and LilacsSasHeuristic.
+ */
 class UrlContentSuite extends munit.FunSuite:
   private val field: String = "electronic_address"
 
@@ -24,6 +30,8 @@ class UrlContentSuite extends munit.FunSuite:
 
   /** Requests received by the flaky page, which answers 502 the first time. */
   private val flakyRequests: AtomicInteger = AtomicInteger(0)
+  /** Requests received by the counted pages. */
+  private val countedRequests: AtomicInteger = AtomicInteger(0)
 
   /** Builds an HTML page with a random script, like the Bunny CDN injects in every answer. */
   private def html(text: String, head: String = ""): String =
@@ -32,9 +40,24 @@ class UrlContentSuite extends munit.FunSuite:
        |<body><div class="menu">Inicio</div><p>$text</p>
        |<script>var token = '${UUID.randomUUID()}';</script></body></html>""".stripMargin
 
+  /**
+   * @param doi DOI to publish
+   * @return a citation_doi meta element
+   */
   private def doiMeta(doi: String): String = s"""<meta name="citation_doi" content="$doi">"""
+  /**
+   * @param url canonical address to publish
+   * @return an og:url meta element
+   */
   private def ogMeta(url: String): String = s"""<meta property="og:url" content="$url"/>"""
 
+  /**
+   * Sends a complete response and closes the exchange.
+   * @param exchange request being answered
+   * @param status HTTP status
+   * @param body response text, sent in UTF-8; empty sends no body
+   * @param contentType Content-Type header
+   */
   private def send(exchange: HttpExchange, status: Int, body: String, contentType: String = "text/html; charset=utf-8"): Unit =
     val bytes: Array[Byte] = body.getBytes(StandardCharsets.UTF_8)
     exchange.getResponseHeaders.add("Content-Type", contentType)
@@ -42,6 +65,11 @@ class UrlContentSuite extends munit.FunSuite:
     if bytes.nonEmpty then exchange.getResponseBody.write(bytes)
     exchange.close()
 
+  /**
+   * Answers with a 302 redirect.
+   * @param exchange request being answered
+   * @param location target address, possibly relative
+   */
   private def redirect(exchange: HttpExchange, location: String): Unit =
     exchange.getResponseHeaders.add("Location", location)
     exchange.sendResponseHeaders(302, -1)
@@ -50,7 +78,13 @@ class UrlContentSuite extends munit.FunSuite:
   /** Local HTTP server answering every test page. */
   private val server: Fixture[HttpServer] = new Fixture[HttpServer]("server"):
     private var instance: HttpServer = null
+    /** @return the running server; valid only between beforeAll and afterAll */
     def apply(): HttpServer = instance
+    /**
+     * Starts the server on a free local port with every test route: pages with
+     * DOI or og:url metadata, plain text, redirects, a page failing once with 502,
+     * counted requests and PDF bodies; other paths answer 404.
+     */
     override def beforeAll(): Unit =
       instance = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
       instance.createContext("/", exchange =>
@@ -70,20 +104,40 @@ class UrlContentSuite extends munit.FunSuite:
           case "/flaky" =>
             if flakyRequests.incrementAndGet() == 1 then send(exchange, 502, "")
             else send(exchange, 200, html(articleText))
+          case "/counted/meta" | "/counted/old" =>
+            countedRequests.incrementAndGet()
+            if exchange.getRequestURI.getPath == "/counted/old" then redirect(exchange, "/meta/a")
+            else send(exchange, 200, html(articleText, doiMeta("10.5555/counted.1")))
           case "/pdf/a" | "/pdf/b" => send(exchange, 200, "%PDF-1.4 same", "application/pdf")
           case "/pdf/c" => send(exchange, 200, "%PDF-1.4 other", "application/pdf")
           case _ => send(exchange, 404, "")
       )
       instance.start()
+    /** Stops the server immediately. */
     override def afterAll(): Unit = instance.stop(0)
 
+  /** @return the local HTTP server fixture, shared by every test */
   override def munitFixtures: Seq[Fixture[?]] = Seq(server)
 
+  /** @return base address of the local server, without a trailing slash */
   private def base: String = s"http://127.0.0.1:${server().getAddress.getPort}"
 
+  /**
+   * Builds a single URL comparison result marked as different, so only the
+   * URL identity layers decide.
+   * @param original original URL
+   * @param current current URL
+   * @return results for Util.urlDocumentStatus
+   */
   private def results(original: String, current: String): Seq[CompResult] =
     Seq(CompResult("UrlsComparator", field, original, current, None, None, 0.0, SimilarityStatus.no))
 
+  /**
+   * Decides whether two URLs denote the same document.
+   * @param original original URL
+   * @param current current URL
+   * @return yes, no or undefined
+   */
   private def status(original: String, current: String): SimilarityStatus =
     Util.urlDocumentStatus(results(original, current), field)
 
@@ -167,9 +221,20 @@ class UrlContentSuite extends munit.FunSuite:
 
   // hasSameFinalUrl: the rule of sameUrl applied after the redirects.
 
+  /**
+   * @param url absolute URL
+   * @return parsed URL element
+   * @throws NoSuchElementException when the URL cannot be parsed
+   */
   private def element(url: String): UrlElement = UrlsComparator.toUrlElement(url).get
 
   test("hasSameFinalUrl applies sameUrl to the final URLs"):
+    /**
+     * Compares the final addresses of two URLs, following redirects.
+     * @param original first URL
+     * @param current second URL
+     * @return whether both end at the same address
+     */
     def same(original: String, current: String): Boolean =
       UrlsComparator.hasSameFinalUrl(element(original), element(current))
 
@@ -180,14 +245,43 @@ class UrlContentSuite extends munit.FunSuite:
     assert(!same(s"$base/text/a", s"http://localhost:${server().getAddress.getPort}/text/a/"))
 
   test("hasSameFinalUrl is false for home-page redirects and unavailable URLs"):
+    /**
+     * Compares the final addresses of two URLs, following redirects.
+     * @param original first URL
+     * @param current second URL
+     * @return whether both end at the same address
+     */
     def same(original: String, current: String): Boolean =
       UrlsComparator.hasSameFinalUrl(element(original), element(current))
 
     assert(!same(s"$base/home-redirect/1", s"$base/home-redirect/2"))
     assert(!same(s"$base/missing", s"$base/missing"))
 
+  test("finalUri keeps only the final address and requests each URL once"):
+    val before: Int = countedRequests.get()
+    assertEquals(UrlIdentity.finalUri(s"$base/counted/old").map(_.getPath), Some("/meta/a"))
+    assertEquals(UrlIdentity.finalUri(s"$base/counted/old#top").map(_.getPath), Some("/meta/a"))
+    assertEquals(countedRequests.get() - before, 1)
+
+  test("a URL known only by its final address is downloaded and analysed for the content layers"):
+    val before: Int = countedRequests.get()
+    assertEquals(UrlIdentity.finalUri(s"$base/counted/meta").map(_.getPath), Some("/counted/meta"))
+    val analysed = UrlIdentity.page(s"$base/counted/meta")
+    assertEquals(analysed.flatMap(_.identifiers.get("doi")), Some("10.5555/counted.1"))
+    assert(analysed.exists(_.shingles.nonEmpty))
+    // The analysed page also answers finalUri, without a new request.
+    assertEquals(UrlIdentity.finalUri(s"$base/counted/meta").map(_.getPath), Some("/counted/meta"))
+    assertEquals(countedRequests.get() - before, 2)
+
   // UrlsComparator: stored URLs first, final URLs as a last resort.
 
+  /**
+   * Compares two URLs with a UrlsComparator on the test field.
+   * @param original original URL
+   * @param current current URL
+   * @param followRedirects whether redirects and content may be fetched
+   * @return comparison result
+   */
   private def compareUrls(original: String, current: String, followRedirects: Boolean = true): CompResult =
     new UrlsComparator(field, followRedirects = followRedirects)
       .compare(Document(Seq(field -> original)), Document(Seq(field -> current)))
@@ -208,12 +302,26 @@ class UrlContentSuite extends munit.FunSuite:
   test("LilacsSasHeuristic accepts different URLs that end at the same final URL"):
     // Similar but not identical titles: a different URL is a difference and
     // rejects the pair, so the decision depends on the URL comparison.
+    /**
+     * Builds SAS heuristic results where the title is similar, every
+     * bibliographic field matches, the DOI is undefined and the URL result comes
+     * from the real comparator.
+     * @param original original URL
+     * @param current current URL
+     * @return results in comparator order
+     */
     def heuristicResults(original: String, current: String): Seq[CompResult] =
       CompResult("TestComparator", "title", "value", "value", None, None, 0.9, yes) +:
       Seq("title_serial", "volume_serial", "issue_number", "author", "initial_page")
         .map(name => CompResult("TestComparator", name, "value", "value", None, None, 1.0, yes)) :+
         compareUrls(original, current) :+
         CompResult("DoiComparator", "doi_number", "", "", None, None, 0.0, undefined)
+    /**
+     * Runs LilacsSasHeuristic on the results of {@link heuristicResults}.
+     * @param original original URL
+     * @param current current URL
+     * @return the heuristic decision
+     */
     def isDuplicated(original: String, current: String): Boolean =
       new LilacsSasHeuristic().isDuplicated(Document(Seq("id" -> "2")), heuristicResults(original, current))
 

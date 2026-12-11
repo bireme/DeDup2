@@ -1,13 +1,14 @@
 package dd.producers
 
-import dd.interfaces.{DocsProducer, Document}
-
 import java.nio.charset.{CharsetDecoder, CodingErrorAction}
 import java.sql.{Connection, DriverManager, ResultSet, ResultSetMetaData, Statement}
-import play.api.libs.json.{JsArray, JsObject, JsString, JsValue, Json}
+import java.util.regex.Pattern
 
 import scala.io.{BufferedSource, Codec, Source}
 import scala.util.{Failure, Success, Try}
+
+import dd.interfaces.{DocsProducer, Document}
+import play.api.libs.json.{JsArray, JsObject, JsString, JsValue, Json}
 
 /**
  * Immutable configuration used by the MySQL-backed document producer.
@@ -16,6 +17,20 @@ import scala.util.{Failure, Success, Try}
  * optional mappings needed to expand JSON and repetitive fields into the
  * internal document representation produced by the pipeline.
  *
+ * @param mySqlHost MySQL server host
+ * @param mySqlPort MySQL server port
+ * @param mySqlDbname database name
+ * @param mySqlUser user name
+ * @param mySqlPassword password
+ * @param sqlfs SQL files, each holding one query; executed in order and their
+ *              rows concatenated
+ * @param sqlEncoding encoding of the SQL files: "iso8859-1", anything else is UTF-8
+ * @param jsonFields per column label, map from JSON path to output field name,
+ *                   for columns holding JSON (see {@link MysqlProducer.getJsonSeq})
+ * @param repetitiveFields column labels whose content holds several occurrences;
+ *                         each occurrence gives a separate document
+ * @param repetitiveSep literal separator of the occurrences; required with
+ *                      {@code repetitiveFields}
  * @param splitDocumentField optional name of a JSON-array field whose elements
  *                           must become separate documents. Other JSON arrays
  *                           remain grouped with `//@//`.
@@ -39,7 +54,10 @@ case class MySqlProducerConfig(mySqlHost: String,
   require(sqlEncoding.trim.nonEmpty)
   require(repetitiveFields.isEmpty || repetitiveSep.isDefined)
 
-  /** Returns the configured SQL file list in command-line form. */
+  /**
+   * Returns the SQL files in the form of the {@code sqlfs} command-line option.
+   * @return file paths joined with ","
+   */
   def sqlf: String = sqlfs.mkString(",")
 
 /**
@@ -52,7 +70,44 @@ object MysqlProducer:
   private[producers] type FieldEntries = Seq[(String, String)]
   private[producers] type FieldVariants = Seq[FieldEntries]
   private val JsonArrayValueSeparator: String = "//@//"
+
+  /**
+   * Repetitive field used when none is configured, by both SQL2Lucene
+   * (-repetitiveField) and the "mysql" producer of the .cfg files
+   * (repetitiveFields), so the index and the checked documents are split
+   * the same way. Only plain-text columns are split: a column mapped in
+   * jsonFields is expanded by its JSON rules instead.
+   */
+  private[dd] val DefaultRepetitiveField: String = "title"
+
+  /** Separator of the repetitive field occurrences when none is configured. */
+  private[dd] val DefaultRepetitiveSep: String = "//@//"
   private val MysqlStreamingFetchSize: Int = Integer.MIN_VALUE
+
+  /**
+   * Splits the content of a repetitive field into its occurrences.
+   *
+   * The separator is literal text, not a regular expression, so separators
+   * such as "|" or "." split only where they occur. Empty occurrences are
+   * dropped; content without any occurrence gives one empty value, as for a
+   * field that is not repetitive. Fields that are not repetitive are returned
+   * whole.
+   *
+   * @param fieldName logical field name associated with the current value
+   * @param content raw column content to split
+   * @param repetitiveFields field names configured as repetitive
+   * @param repetitiveSep separator used to split repetitive fields
+   * @return the field values
+   */
+  private[dd] def splitRepetitive(fieldName: String,
+                                  content: String,
+                                  repetitiveFields: Option[Set[String]],
+                                  repetitiveSep: Option[String]): Seq[String] =
+    (repetitiveFields, repetitiveSep) match
+      case (Some(fields), Some(sep)) if sep.nonEmpty && fields.contains(fieldName) =>
+        val occurrences: Seq[String] = content.split(Pattern.quote(sep), -1).toSeq.filter(_.nonEmpty)
+        if occurrences.isEmpty then Seq("") else occurrences
+      case _ => Seq(content)
 
   /**
    * Parses one jsonFieldFile mapping line.
@@ -62,7 +117,8 @@ object MysqlProducer:
    * used as the output field name.
    *
    * @param line raw mapping line
-   * @return parsed mapping, or none for blank lines
+   * @return (column, JSON path, output field), or None for blank lines
+   * @throws IllegalArgumentException when the line has no "=" or an empty part
    */
   private[dd] def parseJsonFieldMappingLine(line: String): Option[(String, String, String)] =
     val trimmed = line.trim
@@ -84,14 +140,20 @@ object MysqlProducer:
       Some((column, mapping.head, outputField))
 
   /**
-   * Extracts the configured JSON values from the current field.
+   * Extracts the configured JSON values from a column value. An object gives
+   * its mapped paths; an array of objects gives each mapped path with the
+   * values of all elements joined (see {@link extractJsonArrayFields}), or one
+   * variant per element for {@code splitDocumentField}; a string is kept as
+   * JSON text. Content that is not valid JSON is kept as is under the column
+   * name, and blank content gives an empty value.
    *
-   * @param jsonStr raw JSON content to parse
-   * @param jsonFieldName name assigned to values that cannot be expanded
-   * @param jsonFields mapping that describes how JSON fields should be extracted
+   * @param jsonStr column content
+   * @param jsonFieldName column label, used for values that cannot be expanded
+   * @param jsonFields map from JSON path to output field name
    * @param splitDocumentField field whose JSON-array elements are emitted as
    *                           separate document variants instead of being joined
-   * @return field variants extracted from the JSON content
+   * @return field variants (one per document to emit), or a failure for JSON
+   *         numbers, booleans or null
    */
   private[producers] def getJsonSeq(jsonStr: String,
                                     jsonFieldName: String,
@@ -115,11 +177,12 @@ object MysqlProducer:
           .getOrElse(Seq(Seq(jsonFieldName -> jstr)))
 
   /**
-   * Extracts configured JSON paths from the given JSON object.
+   * Extracts configured top-level keys from a JSON object. Keys that are
+   * absent or whose value is not a string are skipped.
    *
    * @param obj parsed JSON object used as the extraction source
-   * @param jsonFields mapping between JSON paths and output field names
-   * @return field entries extracted from the JSON object
+   * @param jsonFields mapping between JSON keys and output field names
+   * @return (output field, value) entries
    */
   private def extractJsonObjectFields(obj: JsObject,
                                       jsonFields: Map[String, String]): FieldEntries =
@@ -159,6 +222,12 @@ object MysqlProducer:
    * This is used only for the field named by `splitDocumentField`; all other
    * JSON arrays use the grouped representation produced by
    * `extractJsonArrayFields`.
+   *
+   * @param arr JSON array of the column
+   * @param jsonFieldName column label, used for arrays of non-objects
+   * @param jsonFields map from JSON key to output field name
+   * @return one variant per element (objects mapped with {@code jsonFields},
+   *         other values as JSON text), or one empty value for an empty array
    */
   private def extractJsonArrayFieldVariants(arr: JsArray,
                                             jsonFieldName: String,
@@ -172,13 +241,14 @@ object MysqlProducer:
       case _ => Seq(Seq(jsonFieldName -> ""))
 
   /**
-   * Joins non-empty array values after case-insensitive sorting while preserving originals.
+   * Joins the non-blank values of an array, trimmed and sorted ignoring case,
+   * so the same set of values always gives the same text.
    *
    * @param values values extracted from the JSON array
-   * @return sorted and grouped field value
+   * @return values joined with "//@//"
    */
   private def joinJsonArrayValues(values: Seq[String]): String =
-    values.map(_.trim).filter(_.nonEmpty).sortBy(_.toLowerCase).mkString(JsonArrayValueSeparator)
+    values.map(_.trim).filter(_.nonEmpty).sortBy(_.toLowerCase(java.util.Locale.ROOT)).mkString(JsonArrayValueSeparator)
 
 /**
  * Database-backed document producer that streams rows from MySQL.
@@ -194,25 +264,35 @@ class MysqlProducer(conf: MySqlProducerConfig) extends DocsProducer:
   import MysqlProducer.{FieldEntries, FieldVariants}
 
   val url = s"jdbc:mysql://${conf.mySqlHost.trim}:${conf.mySqlPort}/${conf.mySqlDbname.trim}?useTimezone=true&serverTimezone=UTC&useSSL=false"
-  private val codec: Codec = conf.sqlEncoding.toLowerCase match
+  private val codec: Codec = conf.sqlEncoding.toLowerCase(java.util.Locale.ROOT) match
     case "iso8859-1" => scala.io.Codec.ISO8859
     case _           => scala.io.Codec.UTF8
   private val codAction: CodingErrorAction = CodingErrorAction.REPLACE
-  /** Creates a decoder configured to replace malformed input. */
+  /**
+   * Creates a decoder of the SQL file encoding that replaces malformed input
+   * instead of failing.
+   * @return a new decoder
+   */
   private def decoder: CharsetDecoder = codec.decoder.onMalformedInput(codAction)
 
   /**
-   * Returns the produced documents.
-   * @return iterator of produced documents
+   * Runs the SQL files one after the other and streams their rows. Each file
+   * opens its own read-only connection only when the previous file's rows
+   * have been consumed.
+   *
+   * @return lazy iterator of the documents of every file
    */
   override def getDocuments: Iterator[Document] =
     conf.sqlfs.iterator.flatMap(documentsFromSqlFile)
 
   /**
-   * Returns the produced documents for one SQL file.
+   * Opens a read-only connection, executes the query of one SQL file with
+   * row streaming (forward only, MySQL streaming fetch size) and converts
+   * the rows lazily.
    *
    * @param sqlFile SQL file whose query will be executed
-   * @return lazy list of produced documents
+   * @return lazy iterator of the documents of the file
+   * @throws java.sql.SQLException when the connection or the query fails
    */
   private def documentsFromSqlFile(sqlFile: String): Iterator[Document] =
     val con: Connection = DriverManager.getConnection(url, conf.mySqlUser, conf.mySqlPassword)
@@ -232,13 +312,16 @@ class MysqlProducer(conf: MySqlProducerConfig) extends DocsProducer:
     getDocuments(rs, statement, con, Seq.empty).iterator
 
   /**
-   * Returns the produced documents from the current result set.
+   * Streams the documents of the result set. A row may give several
+   * documents, which are emitted before the next row is read; a row that
+   * cannot be converted is reported on standard error and skipped. The result
+   * set, statement and connection are closed after the last row.
    *
    * @param rs result set being streamed
    * @param statement statement that produced the result set
    * @param con database connection to close when the result set is exhausted
-   * @param previous documents prepared in earlier recursive calls
-   * @return lazy list of produced documents
+   * @param previous documents of the current row not emitted yet
+   * @return lazy list of the remaining documents
    */
   private def getDocuments(rs: ResultSet,
                            statement: Statement,
@@ -265,14 +348,16 @@ class MysqlProducer(conf: MySqlProducerConfig) extends DocsProducer:
   }
 
   /**
-   * Parses the current database record into internal documents.
+   * Converts the current row into documents: the cartesian product of the
+   * variants of every column, so a row with two repetitive occurrences gives
+   * two documents. Fields keep the column order.
    *
    * @param rs result set positioned at the current database row
-   * @param jsonFields mapping that describes how JSON fields should be extracted
-   * @param repetitiveFields field names that may produce repeated values
-   * @param repetitiveSep value of repetitive sep
+   * @param jsonFields per column label, map from JSON key to output field name
+   * @param repetitiveFields column labels split into occurrences
+   * @param repetitiveSep literal separator of the occurrences
    * @param splitDocumentField JSON-array field expanded into one document per occurrence
-   * @return documents parsed from the current database row
+   * @return documents of the row, or the failure of a column
    */
   private def parseRecord(rs: ResultSet,
                           jsonFields: Option[Map[String, Map[String, String]]],
@@ -294,7 +379,7 @@ class MysqlProducer(conf: MySqlProducerConfig) extends DocsProducer:
    * Resolves the database column names for the current result set.
    *
    * @param rs result set positioned at the current database row
-   * @return result containing the indexed column names
+   * @return (1-based column index, column label) pairs; the label honors SQL aliases
    */
   private def fieldNames(rs: ResultSet): Try[Seq[(Int, String)]] =
     Try:
@@ -311,7 +396,9 @@ class MysqlProducer(conf: MySqlProducerConfig) extends DocsProducer:
    * @param repetitiveFields field names configured as repetitive
    * @param repetitiveSep separator used to split repetitive fields
    * @param splitDocumentField JSON-array field expanded into separate document variants
-   * @return result containing the normalized field variants for the column
+   * @return variants of the trimmed column value: JSON expansion when the
+   *         column is in {@code jsonFields}, otherwise one variant per
+   *         repetitive occurrence; SQL NULL gives an empty value
    */
   private def extractFieldValues(rs: ResultSet,
                                  column: Int,
@@ -325,33 +412,18 @@ class MysqlProducer(conf: MySqlProducerConfig) extends DocsProducer:
         content =>
           jsonFields.flatMap(_.get(fieldName))
             .map(MysqlProducer.getJsonSeq(content, fieldName, _, splitDocumentField))
-            .getOrElse(Success(splitRepetitive(fieldName, content, repetitiveFields, repetitiveSep).map(value => Seq(fieldName -> value))))
+            .getOrElse(Success(MysqlProducer.splitRepetitive(fieldName, content, repetitiveFields, repetitiveSep).map(value => Seq(fieldName -> value))))
       .getOrElse(Success(Seq(Seq(fieldName -> ""))))
   }
 
-  /**
-   * Splits repetitive field content when configured for the selected field.
-   *
-   * @param fieldName logical field name associated with the current value
-   * @param content raw column content to normalize
-   * @param repetitiveFields field names configured as repetitive
-   * @param repetitiveSep separator used to split repetitive fields
-   * @return normalized sequence of field values
-   */
-  private def splitRepetitive(fieldName: String,
-                              content: String,
-                              repetitiveFields: Option[Set[String]],
-                              repetitiveSep: Option[String]): Seq[String] =
-    (repetitiveFields, repetitiveSep) match
-      case (Some(fields), Some(sep)) if fields.contains(fieldName) => content.split(sep).toSeq
-      case _ => Seq(content)
 
   /**
    * Combines the current document variants with the variants emitted by a field.
    *
    * @param documents document variants accumulated so far
-   * @param fieldVariants variants emitted by the current field
-   * @return combined document variants
+   * @param fieldVariants variants emitted by the current field; none counts as one
+   *                      empty variant, so the row is not lost
+   * @return every accumulated variant extended with every field variant
    */
   private def combineFieldVariants(documents: Seq[FieldEntries],
                                    fieldVariants: FieldVariants): Seq[FieldEntries] =

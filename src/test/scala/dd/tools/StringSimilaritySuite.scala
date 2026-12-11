@@ -2,6 +2,10 @@ package dd.tools
 
 import dd.tools.StringSimilarity.{DiceCoefficient, Jaccard, Levenshtein, LevenshteinJaccard}
 
+/**
+ * Tests word normalization and the Levenshtein, Jaccard, Levenshtein-Jaccard
+ * and Dice scores on small known examples.
+ */
 class StringSimilaritySuite extends munit.FunSuite:
   test("word normalization preserves boundaries and collapses whitespace"):
     assertEquals(Tools.normalizeWordsStr("  São   Paulo, Brasil!  "), "sao paulo brasil")

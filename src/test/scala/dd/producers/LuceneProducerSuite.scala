@@ -1,12 +1,17 @@
 package dd.producers
 
-import dd.interfaces.{DocsProducer, Document}
-import dd.tools.Tools
-import dd.NGAnalyzer
-
 import java.nio.file.Files
+
 import scala.jdk.CollectionConverters.*
 
+import dd.NGAnalyzer
+import dd.interfaces.{DocsProducer, Document}
+import dd.tools.Tools
+
+/**
+ * Tests that LuceneProducer returns only the documents matching its search
+ * and only the requested fields.
+ */
 class LuceneProducerSuite extends munit.FunSuite:
   test("LuceneProducer filters by search and returned fields"):
     val indexPath = Files.createTempDirectory("dedup2-lucene-producer")

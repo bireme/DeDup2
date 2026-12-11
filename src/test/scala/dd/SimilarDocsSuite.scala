@@ -1,12 +1,19 @@
 package dd
 
-import dd.configurators.ConfMain.SimilarDocsConfig
-import dd.interfaces.{CompResult, Comparator, DocsFinder, DocsProducer, Document, Reporter, SimilarityStatus}
-
 import java.util.concurrent.atomic.AtomicInteger
+
 import scala.collection.mutable.ListBuffer
 import scala.util.{Success, Try}
 
+import dd.configurators.ConfMain.SimilarDocsConfig
+import dd.interfaces.{CompResult, Comparator, DocsFinder, DocsProducer, Document, Reporter, SimilarityStatus}
+
+/**
+ * Tests the SimilarDocs pipeline with in-memory finders, comparators and
+ * reporters: the gate comparator decides whether reporters are called, maxDocs
+ * defaults, comparators and documents run in parallel, dbase and id are
+ * required and reported, and the indexed-field DiceComparator is prepended once.
+ */
 class SimilarDocsSuite extends munit.FunSuite:
   test("SimilarDocs sends comparison results to all reporters when NGramComparator is similar"):
     val captured = ListBuffer.empty[(Document, Document, Seq[String], Seq[CompResult])]
@@ -294,6 +301,12 @@ class SimilarDocsSuite extends munit.FunSuite:
 
       override def close(): Try[Unit] = Success(())
 
+    /**
+     * Creates a comparator that sleeps 100 ms and records how many
+     * comparators run at the same time.
+     * @param name comparator name in the result
+     * @return comparator always answering yes
+     */
     def blockingComparator(name: String): Comparator =
       new Comparator:
         override def compare(originalDoc: Document,
@@ -332,6 +345,10 @@ class SimilarDocsSuite extends munit.FunSuite:
     val maxRunning = AtomicInteger(0)
     val events = ListBuffer.empty[String]
 
+    /**
+     * Appends an event to the shared log; thread-safe.
+     * @param event event description
+     */
     def record(event: String): Unit = events.synchronized(events += event)
 
     val finder = new DocsFinder:

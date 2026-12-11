@@ -3,6 +3,11 @@ package dd
 import dd.comparators.{AuthorsComparator, DiceComparator, DoiComparator, ExactComparator, JaccardComparator, LevenshteinComparator, LevenshteinJaccardComparator, NGramComparator, NumberComparator, RegexComparator, UrlsComparator}
 import dd.interfaces.{Document, SimilarityStatus}
 
+/**
+ * Unit tests of the comparators: normalization, DOI recognition, author
+ * lists and institutions, URLs and their equality rules, numbers (Arabic and
+ * Roman), regular expressions, and the undefined status for empty fields.
+ */
 class ComparatorsSuite extends munit.FunSuite:
   test("ExactComparator normalizes values before comparing"):
     val comparator = new ExactComparator("title", normalize = true)
@@ -30,6 +35,12 @@ class ComparatorsSuite extends munit.FunSuite:
 
   test("DoiComparator compares DOIs without prefix and ignoring case"):
     val comparator = new DoiComparator("doi")
+    /**
+     * Compares two raw DOI values with the comparator under test.
+     * @param original DOI of the original document
+     * @param current DOI of the current document
+     * @return comparison result
+     */
     def compare(original: String, current: String) =
       comparator.compare(Document(Seq("doi" -> original)), Document(Seq("doi" -> current)))
 
@@ -50,6 +61,12 @@ class ComparatorsSuite extends munit.FunSuite:
 
   test("DoiComparator gives undefined when a value is not a DOI"):
     val comparator = new DoiComparator("doi")
+    /**
+     * Compares two raw DOI values with the comparator under test.
+     * @param original DOI of the original document
+     * @param current DOI of the current document
+     * @return comparison result
+     */
     def compare(original: String, current: String) =
       comparator.compare(Document(Seq("doi" -> original)), Document(Seq("doi" -> current)))
 
@@ -87,6 +104,12 @@ class ComparatorsSuite extends munit.FunSuite:
 
   test("AuthorsComparator treats \"Anon\" (ignoring case) as empty authors"):
     val comparator = new AuthorsComparator("authors")
+    /**
+     * Compares two "//@//"-separated author lists.
+     * @param left original authors
+     * @param right current authors
+     * @return similarity status only
+     */
     def compare(left: String, right: String) =
       comparator.compare(Document(Seq("authors" -> left)), Document(Seq("authors" -> right))).isSimilar
 
@@ -105,6 +128,12 @@ class ComparatorsSuite extends munit.FunSuite:
 
   test("AuthorsComparator compares institutions (names without comma) by their words"):
     val comparator = new AuthorsComparator("authors")
+    /**
+     * Compares two "//@//"-separated author lists.
+     * @param left original authors
+     * @param right current authors
+     * @return similarity status only
+     */
     def compare(left: String, right: String) =
       comparator.compare(Document(Seq("authors" -> left)), Document(Seq("authors" -> right))).isSimilar
 
@@ -142,6 +171,12 @@ class ComparatorsSuite extends munit.FunSuite:
       "//@//Stefânia Netto de Oliveira Leão, Lara"
     val six = four + "//@//Souza, Pedro//@//Costa, Marcos"
 
+    /**
+     * Compares two "//@//"-separated author lists.
+     * @param left original authors
+     * @param right current authors
+     * @return similarity status only
+     */
     def compare(left: String, right: String) =
       comparator.compare(Document(Seq("authors" -> left)), Document(Seq("authors" -> right))).isSimilar
 
@@ -151,6 +186,12 @@ class ComparatorsSuite extends munit.FunSuite:
 
   test("AuthorsComparator tolerates one unmatched author when the shorter list has four or more"):
     val comparator = new AuthorsComparator("authors")
+    /**
+     * Compares two "//@//"-separated author lists.
+     * @param left original authors
+     * @param right current authors
+     * @return similarity status only
+     */
     def compare(left: String, right: String) =
       comparator.compare(Document(Seq("authors" -> left)), Document(Seq("authors" -> right))).isSimilar
 
@@ -206,6 +247,12 @@ class ComparatorsSuite extends munit.FunSuite:
     val comparator = new UrlsComparator("link", followRedirects = false)
     val scielo = "http://old.scielo.br/scielo.php?script=sci_arttext&amp;pid=S1519-698420040%s00001&amp;lng=en&amp;nrm=iso&amp;tlng=en"
 
+    /**
+     * Compares two raw "link" values with the URLs comparator.
+     * @param original URL of the original document
+     * @param current URL of the current document
+     * @return similarity status only
+     */
     def compare(original: String, current: String) =
       comparator.compare(Document(Seq("link" -> original)), Document(Seq("link" -> current))).isSimilar
 
@@ -218,6 +265,12 @@ class ComparatorsSuite extends munit.FunSuite:
     val comparator = new UrlsComparator("link", followRedirects = false)
     val url = "http://old.scielo.br/scielo.php?script=sci_arttext&pid=S1519-69842004000%s00001&lng=en&tlng=en"
 
+    /**
+     * Compares two raw "link" values with the URLs comparator.
+     * @param original URL of the original document
+     * @param current URL of the current document
+     * @return similarity status only
+     */
     def compare(original: String, current: String) =
       comparator.compare(Document(Seq("link" -> original)), Document(Seq("link" -> current))).isSimilar
 
@@ -234,6 +287,12 @@ class ComparatorsSuite extends munit.FunSuite:
     assertEquals(UrlsComparator.cleanUrl("http://h/p?q=100%"), "http://h/p?q=100%")
 
   test("UrlsComparator.sameUrl: host ignoring case, default ports, id/pid or path"):
+    /**
+     * Applies UrlsComparator.sameUrl to two parsed URLs, without network access.
+     * @param original first URL
+     * @param current second URL
+     * @return whether they denote the same resource
+     */
     def same(original: String, current: String): Boolean =
       UrlsComparator.sameUrl(UrlsComparator.toUrlElement(original).get, UrlsComparator.toUrlElement(current).get)
 
@@ -253,6 +312,12 @@ class ComparatorsSuite extends munit.FunSuite:
 
   test("UrlsComparator splits occurrences with a literal separator and reads repeated fields"):
     val comparator = new UrlsComparator("link", occSeparator = "|", followRedirects = false)
+    /**
+     * Compares whole documents, so repeated fields can be tested.
+     * @param original original document
+     * @param current current document
+     * @return comparison result
+     */
     def compare(original: Document, current: Document) = comparator.compare(original, current)
 
     val split = compare(Document(Seq("link" -> "http://example.org/x|http://example.org/a")),
@@ -351,3 +416,37 @@ class ComparatorsSuite extends munit.FunSuite:
 
     assert(results.forall(_.isSimilar == SimilarityStatus.undefined))
     assertEquals(results.map(_.similarity), Seq.fill(comparators.size)(0.0))
+
+  /**
+   * Compares two "initial_page" values with a normalizing RegexComparator.
+   * @param original page of the original document
+   * @param current page of the current document
+   * @param regex pattern applied to each occurrence (default: first page
+   *        number, without an "e" prefix and leading zeros)
+   * @param compString replacement that builds the compared value
+   * @return comparison result
+   */
+  private def pages(original: String, current: String, regex: String = "e?0*(\\d+)", compString: String = "$1"): dd.interfaces.CompResult =
+    new RegexComparator("initial_page", normalize = true, regex = regex, compString = compString)
+      .compare(Document(Seq("initial_page" -> original)), Document(Seq("initial_page" -> current)))
+
+  test("RegexComparator applies the regex to each occurrence before normalizing"):
+    // Ranges and several occurrences are no longer joined into one number.
+    assertEquals(pages("12-15", "12").isSimilar, SimilarityStatus.yes)
+    assertEquals(pages("12//@//15", "12").isSimilar, SimilarityStatus.yes)
+    assertEquals(pages("12//@//15", "15").isSimilar, SimilarityStatus.yes)
+    assertEquals(pages("p. 12", "12").isSimilar, SimilarityStatus.yes)
+    assertEquals(pages("E12", "12").isSimilar, SimilarityStatus.yes)
+    assertEquals(pages("012", "12").isSimilar, SimilarityStatus.yes)
+    assertEquals(pages("12-15", "13-15").isSimilar, SimilarityStatus.no)
+    assertEquals(pages("12-15", "12").currentFieldOther, Some("12"))
+
+  test("RegexComparator is undefined when no occurrence matches the regex"):
+    assertEquals(pages("s.p.", "s.p.").isSimilar, SimilarityStatus.undefined)
+    assertEquals(pages("s.p.", "12").isSimilar, SimilarityStatus.undefined)
+
+  test("RegexComparator keeps separators for the regex and supports $0"):
+    val date = "(\\d\\d\\d\\d-\\d\\d-\\d\\d)"
+    assertEquals(pages("início 2020-01-31", "2020-01-31", date).isSimilar, SimilarityStatus.yes)
+    assertEquals(pages("2020-01-31", "2020-02-01", date).isSimilar, SimilarityStatus.no)
+    assertEquals(pages("ano 2020", "2020", "\\d{4}", "$0").isSimilar, SimilarityStatus.yes)

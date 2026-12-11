@@ -1,30 +1,37 @@
 package dd.finders
 
+import java.io.File
+import java.io.StringReader
+import java.nio.file.Path
+
+import scala.collection.mutable.ListBuffer
+import scala.util.{Failure, Success, Try}
+
 import dd.NGAnalyzer
 import dd.interfaces.{DocsFinder, DocsProducer, Document}
 import dd.tools.StringSimilarity.LevenshteinJaccard
 import dd.tools.Tools
-import org.apache.lucene.document
 import org.apache.lucene.analysis.TokenStream
 import org.apache.lucene.analysis.tokenattributes.CharTermAttribute
+import org.apache.lucene.document
 import org.apache.lucene.index.DirectoryReader
 import org.apache.lucene.index.Term
 import org.apache.lucene.queryparser.classic.QueryParser
 import org.apache.lucene.search.{BooleanClause, BooleanQuery, ConstantScoreQuery, IndexSearcher, MatchNoDocsQuery, Query, ScoreDoc, TermQuery}
 import org.apache.lucene.store.{Directory, FSDirectory}
 
-import java.io.File
-import java.io.StringReader
-import java.nio.file.Path
-import scala.collection.mutable.ListBuffer
-import scala.util.{Failure, Success, Try}
-
 /**
- * Finder implementation backed by a Lucene index.
+ * Finder implementation backed by a Lucene index built with {@link NGAnalyzer}.
  *
- * The finder parses the incoming query against the configured search field,
- * executes the Lucene search, and exposes the matched stored documents through
- * a lazy producer consumed by the rest of the deduplication pipeline.
+ * The source text is split into normalized 3-grams (at most 100); a document
+ * matches when it shares at least one of them, every shared n-gram counting
+ * the same. The ranked hits are then filtered by the Levenshtein-Jaccard
+ * similarity between the word-normalized texts of the search field, which
+ * must reach {@code minSimilarity}. Hits are converted lazily.
+ *
+ * @param luceneIndex path of the Lucene index (opened by the constructor)
+ * @param searchField indexed field searched and compared
+ * @param minSimilarity lowest accepted similarity, from 0.0 to 1.0
  */
 class LuceneDocsFinder(luceneIndex: String,
                        searchField: String,
@@ -39,13 +46,14 @@ class LuceneDocsFinder(luceneIndex: String,
   private val maxQueryTokens: Int = 100
 
   /**
-   * Finds the documents that match the given query.
+   * Searches the candidates of a source text (see {@link findScoredDocs})
+   * and returns only their documents.
    *
-   * @param searchField field used to find the query
-   * @param query main query string used to search for documents
-   * @param auxQuery optional secondary query used to refine the search
-   * @param maxDocs maximum number of documents to retrieve
-   * @return result containing the produced documents
+   * @param searchField indexed field searched
+   * @param query text of the source document's search field
+   * @param auxQuery optional Lucene query (classic syntax) used as a filter
+   * @param maxDocs maximum number of Lucene hits examined
+   * @return producer of the accepted candidates, in ranking order
    */
   def findDocs(searchField: String,
                query: String,
@@ -54,8 +62,8 @@ class LuceneDocsFinder(luceneIndex: String,
     findScoredDocs(searchField, query, auxQuery, maxDocs).map: scored =>
       new DocsProducer:
         /**
-         * Returns the produced documents.
-         * @return iterator of produced documents
+         * Returns the accepted candidates; the iterator can be read only once.
+         * @return candidate documents in ranking order
          */
         def getDocuments: Iterator[Document] = scored.map(_.document)
 
@@ -63,11 +71,13 @@ class LuceneDocsFinder(luceneIndex: String,
    * Finds the documents that match the given query, keeping the Lucene score
    * and the similarity of the search field used to accept each candidate.
    *
-   * @param searchField field used to find the query
-   * @param query main query string used to search for documents
-   * @param auxQuery optional secondary query used to refine the search
-   * @param maxDocs maximum number of documents to retrieve
-   * @return lazily converted candidates, in Lucene ranking order
+   * @param searchField indexed field searched
+   * @param query text of the source document's search field; must not be null
+   * @param auxQuery optional Lucene query (classic syntax) used as a filter
+   * @param maxDocs maximum number of Lucene hits examined; fewer may be
+   *                returned after the similarity filter
+   * @return lazily converted candidates, in Lucene ranking order, or a failure
+   *         when the auxiliary query cannot be parsed or the search fails
    */
   def findScoredDocs(searchField: String,
                      query: String,
@@ -83,7 +93,17 @@ class LuceneDocsFinder(luceneIndex: String,
 
       lazyList(normalizedQuery, hits.iterator).iterator
 
-  /** Builds the main Lucene query for a search request. */
+  /**
+   * Builds the search query: the n-gram query, combined with the auxiliary
+   * query as a non-scoring filter when there is one.
+   *
+   * @param searchField indexed field searched
+   * @param query source text
+   * @param auxQuery optional Lucene query in classic syntax
+   * @param parser parser of the auxiliary query
+   * @return the Lucene query
+   * @throws org.apache.lucene.queryparser.classic.ParseException for an invalid auxiliary query
+   */
   private def buildQuery(searchField: String,
                          query: String,
                          auxQuery: Option[String],
@@ -98,7 +118,15 @@ class LuceneDocsFinder(luceneIndex: String,
         builder.build()
       case None => tokenQuery
 
-  /** Builds a query from analyzed input tokens. */
+  /**
+   * Builds a disjunction of the first 100 n-grams of the text, each with a
+   * constant score, so the ranking counts shared n-grams.
+   *
+   * @param searchField indexed field searched
+   * @param query source text
+   * @return the n-gram query, or a query that matches nothing for a text
+   *         without n-grams
+   */
   private def buildTokenQuery(searchField: String,
                               query: String): Query =
     val tokens: Seq[String] = analyzedTokens(searchField, query).take(maxQueryTokens)
@@ -113,11 +141,12 @@ class LuceneDocsFinder(luceneIndex: String,
       builder.build()
 
   /**
-   * Returns analyzer tokens for the supplied query text.
+   * Splits a text into the normalized n-grams produced by {@link NGAnalyzer},
+   * the same tokens stored in the index.
    *
-   * @param searchField field whose analyzer is used
+   * @param searchField field name passed to the analyzer
    * @param value text to tokenize
-   * @return analyzed query tokens
+   * @return n-grams in text order, repetitions included
    */
   private def analyzedTokens(searchField: String,
                              value: String): Seq[String] =
@@ -134,17 +163,20 @@ class LuceneDocsFinder(luceneIndex: String,
     finally stream.close()
 
   /**
-   * Returns the configured search field, if any.
-   * @return configured search field when available
+   * Returns the indexed field given to the constructor.
+   * @return the search field, always defined
    */
   def getSearchField: Option[String] = Some(searchField)
 
-  /** Returns the configured Lucene similarity threshold. */
+  /**
+   * Returns the lowest Levenshtein-Jaccard similarity accepted for a candidate.
+   * @return the threshold, always defined
+   */
   def getMinSimilarity: Option[Double] = Some(minSimilarity)
 
   /**
-   * Closes the underlying resources.
-   * @return result of closing the underlying resources
+   * Closes the index reader and its directory.
+   * @return failure when the index cannot be closed
    */
   def close(): Try[Unit] =
     Try:
@@ -152,11 +184,13 @@ class LuceneDocsFinder(luceneIndex: String,
       directory.close()
 
   /**
-   * Builds a lazy list from the available document identifiers.
+   * Lazily loads the hits whose search field reaches {@code minSimilarity},
+   * skipping the others. An error while reading the index is printed and
+   * ends the list.
    *
-   * @param normalizedQuery search query
-   * @param iterator score documents already ranked by Lucene
-   * @return lazy list of converted documents
+   * @param normalizedQuery word-normalized source text
+   * @param iterator hits already ranked by Lucene
+   * @return lazy list of the accepted candidates
    */
   private def lazyList(normalizedQuery: String,
                        iterator: Iterator[ScoreDoc]): LazyList[ScoredDocument] =

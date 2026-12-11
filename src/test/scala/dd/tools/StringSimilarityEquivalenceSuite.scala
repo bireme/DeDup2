@@ -1,13 +1,14 @@
 package dd.tools
 
-import dd.tools.StringSimilarity.{DiceCoefficient, Levenshtein}
-import org.apache.commons.csv.CSVFormat
-
 import java.io.FileReader
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Paths}
+
 import scala.jdk.CollectionConverters.*
 import scala.util.{Random, Using}
+
+import dd.tools.StringSimilarity.{DiceCoefficient, Levenshtein}
+import org.apache.commons.csv.CSVFormat
 
 /**
  * Checks that the optimized Dice and Levenshtein implementations return exactly
@@ -17,9 +18,22 @@ class StringSimilarityEquivalenceSuite extends munit.FunSuite:
 
   /** Original implementations, kept verbatim as the reference behaviour. */
   object Reference:
+    /**
+     * @param left first string
+     * @param right second string
+     * @return Dice coefficient of the character bigram sets
+     */
     def dice(left: String, right: String): Double =
       diceCoefficient(left.toCharArray, right.toCharArray)
 
+    /**
+     * Dice coefficient of the distinct adjacent pairs of two sequences.
+     * @tparam T element type
+     * @param left first sequence
+     * @param right second sequence
+     * @return 2 * common pairs / total pairs; when neither has a pair (length
+     *         below 2), 1.0 if the sequences are equal and 0.0 otherwise
+     */
     private def diceCoefficient[T](left: Array[T], right: Array[T]): Double =
       val leftPairs: Set[(T, T)] =
         if left.length < 2 then Set.empty[(T, T)]
@@ -35,6 +49,12 @@ class StringSimilarityEquivalenceSuite extends munit.FunSuite:
         val intersection: Set[(T, T)] = leftPairs intersect rightPairs
         2.0 * intersection.size / (leftPairs.size + rightPairs.size)
 
+    /**
+     * Two-row dynamic programming edit distance.
+     * @param left first string
+     * @param right second string
+     * @return Levenshtein distance
+     */
     def levenshtein(left: String, right: String): Int =
       val first: Array[Char] = left.toCharArray
       val second: Array[Char] = right.toCharArray
@@ -56,12 +76,23 @@ class StringSimilarityEquivalenceSuite extends munit.FunSuite:
 
       previous(second.length)
 
+  /**
+   * Asserts that the optimized Levenshtein distance and Dice score equal the reference.
+   * @param left first string
+   * @param right second string
+   */
   private def assertSame(left: String, right: String): Unit =
     assertEquals(Levenshtein.distance(left, right), Reference.levenshtein(left, right),
       s"Levenshtein differs for [$left] x [$right]")
     assertEquals(DiceCoefficient.score(left, right), Reference.dice(left, right),
       s"Dice differs for [$left] x [$right]")
 
+  /**
+   * @param random random source
+   * @param alphabet characters to draw from
+   * @param maxLength maximum length, inclusive
+   * @return random string
+   */
   private def randomString(random: Random, alphabet: IndexedSeq[Char], maxLength: Int): String =
     val length: Int = random.nextInt(maxLength + 1)
     String.valueOf(Array.fill(length)(alphabet(random.nextInt(alphabet.length))))

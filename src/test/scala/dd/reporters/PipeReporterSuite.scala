@@ -1,10 +1,15 @@
 package dd.reporters
 
-import _root_.dd.interfaces.{CompResult, Document, SimilarityStatus}
-
 import java.io.StringWriter
 
+import _root_.dd.interfaces.{CompResult, Document, SimilarityStatus}
+
+/**
+ * Tests PipeReporter output: header and records, empty fields, columns of
+ * the normalized ("other") values, and immediate flushing.
+ */
 class PipeReporterSuite extends munit.FunSuite:
+  /** StringWriter that counts its flush calls. */
   private class FlushCountingWriter extends StringWriter:
     var flushCount: Int = 0
 

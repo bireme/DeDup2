@@ -1,6 +1,6 @@
 name := "DeDup2"
 
-version := "1.15.0"
+version := "1.15.1"
 
 scalaVersion := "3.10.1"
 
@@ -17,7 +17,6 @@ libraryDependencies ++= Seq(
   "org.apache.lucene" % "lucene-analysis-common" % luceneVersion,
   "org.apache.lucene" % "lucene-core" % luceneVersion,
   "org.apache.lucene" % "lucene-queryparser" % luceneVersion,
-  "org.apache.lucene" % "lucene-suggest" % luceneVersion,
   "org.apache.lucene" % "lucene-backward-codecs" % luceneVersion,
   "org.apache.commons" % "commons-csv" % commonsCVSVersion,
   "org.playframework" %% "play-json" % playJsonVersion,
@@ -36,8 +35,14 @@ libraryDependencies ++= Seq(
 }*/
 
 assembly / assemblyMergeStrategy := {
-  case PathList("META-INF", _*) => MergeStrategy.discard
-  case _                        => MergeStrategy.first
+  // ServiceLoader registrations (Lucene codecs and analyzers, Jetty, MongoDB...)
+  // must be merged, not discarded, or the jar cannot open any Lucene index.
+  case PathList("META-INF", "services", _*) => MergeStrategy.filterDistinctLines
+  case PathList("META-INF", _*)             => MergeStrategy.discard
+  case _                                    => MergeStrategy.first
 }
 
 scalacOptions ++= Seq("-unchecked", "-deprecation", "-feature", "-Wunused:all")
+
+// Scalafix: SemanticDB is required by the RemoveUnused and OrganizeImports rules
+semanticdbEnabled := true

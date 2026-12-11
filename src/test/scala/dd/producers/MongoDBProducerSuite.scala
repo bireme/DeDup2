@@ -1,9 +1,14 @@
 package dd.producers
 
-import org.bson.Document as BsonDocument
-
 import java.util
 
+import org.bson.Document as BsonDocument
+
+/**
+ * Tests MongoDBProducer without a server: BSON-to-document conversion
+ * (arrays, nested documents, mapped paths, missing fields), field mapping
+ * validation, connection URI and the cursor timeout default.
+ */
 class MongoDBProducerSuite extends munit.FunSuite:
   test("toDocument converts top-level BSON fields to internal document fields"):
     val bson = new BsonDocument()

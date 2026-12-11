@@ -1,9 +1,9 @@
 package dd.heuristics
 
-import dd.interfaces.{CompResult, Document, Heuristics}
-import dd.tools.Util.*
 import dd.interfaces.SimilarityStatus
 import dd.interfaces.SimilarityStatus.*
+import dd.interfaces.{CompResult, Document, Heuristics}
+import dd.tools.Util.*
 
 /**
  * Identifies LILACS/Sas duplicate pairs with only three fields (schema
@@ -29,7 +29,7 @@ class LilacsSasHeuristicThree extends Heuristics:
    *  - Similar but not identical titles: both the journal title and the
    *    year must be similar ({@code yes}).
    *
-   * @param doc document associated with the comparison pair
+   * @param doc candidate document of the pair (not used by the rules)
    * @param results comparator results containing both compared field values
    *                and their similarity scores
    * @return {@code true} when the pair is classified as duplicated;
@@ -46,7 +46,7 @@ class LilacsSasHeuristicThree extends Heuristics:
       journalStatus == yes && yearStatus == yes
 
   /**
-   * Status of a field comparison.
+   * Returns the status of the first result for a field.
    *
    * @param fieldName compared field
    * @param results comparator results

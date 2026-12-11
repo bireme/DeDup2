@@ -1,10 +1,11 @@
 package dd
 
+import java.util.concurrent.atomic.AtomicInteger
+
+import scala.util.{Random, Success, Try}
+
 import dd.comparators.*
 import dd.interfaces.{CompResult, Comparator, DocsFinder, DocsProducer, Document, PreparedComparator, Reporter, SimilarityStatus}
-
-import java.util.concurrent.atomic.AtomicInteger
-import scala.util.{Random, Success, Try}
 
 /**
  * Checks that preparing a comparator for a source document returns exactly the
@@ -66,6 +67,11 @@ class PreparedComparatorSuite extends munit.FunSuite:
   test("prepared comparators return the same results as compare for random documents"):
     val random: Random = new Random(20261016L)
     val alphabet: IndexedSeq[Char] = "aábcçeéo ,.-".toIndexedSeq
+    /**
+     * Generates a document with zero to two "title" fields of up to 11
+     * characters drawn from the alphabet (accents, spaces and punctuation included).
+     * @return random document
+     */
     def randomDocument(): Document =
       Document(Seq.fill(random.nextInt(3)):
         "title" -> String.valueOf(Array.fill(random.nextInt(12))(alphabet(random.nextInt(alphabet.length)))))

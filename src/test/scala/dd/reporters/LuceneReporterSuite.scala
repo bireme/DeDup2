@@ -1,5 +1,7 @@
 package dd.reporters
 
+import java.nio.file.Files
+
 import _root_.dd.NGAnalyzer
 import _root_.dd.interfaces.{CompResult, Document, SimilarityStatus}
 import org.apache.lucene.index.DirectoryReader
@@ -7,8 +9,10 @@ import org.apache.lucene.queryparser.classic.QueryParser
 import org.apache.lucene.search.IndexSearcher
 import org.apache.lucene.store.FSDirectory
 
-import java.nio.file.Files
-
+/**
+ * Tests LuceneReporter: renamed fields, the indexed field analysed with
+ * NGAnalyzer, the minTrue threshold and undefined similarity for empty fields.
+ */
 class LuceneReporterSuite extends munit.FunSuite:
   test("writeResults stores renamed fields and indexes selected field with NGAnalyzer"):
     val indexDir = Files.createTempDirectory("dedup2-lucene-reporter")

@@ -3,16 +3,20 @@ package dd.heuristics
 import dd.interfaces.{CompResult, Document, Heuristics}
 import dd.tools.Util.*
 
-/** Identifies LILACS/MNT duplicates by title similarity and field equality. */
+/**
+ * LILACS/MNT duplicate rule. The title similarity is not checked here: it is
+ * already enforced by the search that selected the candidate.
+ */
 class LilacsMntHeuristic extends Heuristics:
   /**
-   * Classifies a pair as duplicated when its monographic title similarity is
-   * at least 0.8 and volume, issue, author, and monographic pages are all
-   * present and equal in both documents.
+   * Classifies a pair as duplicated when the comparators marked volume
+   * (volume_serial), issue (issue_number), author and monographic pages
+   * (pages_monographic) as similar ({@code yes}); an empty or missing field
+   * rejects the pair.
    *
-   * @param doc document associated with the comparison pair
+   * @param doc candidate document of the pair; null is never duplicated
    * @param results comparator results for the pair
-   * @return true when the pair is duplicated
+   * @return true when the four fields are similar
    */
   override def isDuplicated(doc: Document, results: Seq[CompResult]): Boolean =
     if doc == null then false

@@ -1,5 +1,10 @@
 package dd.reporters
 
+import java.io.File
+import java.nio.file.Path
+
+import scala.util.{Failure, Success, Try}
+
 import dd.NGAnalyzer
 import dd.interfaces.{CompResult, Document, Reporter, SimilarityStatus}
 import org.apache.lucene.document
@@ -7,16 +12,20 @@ import org.apache.lucene.document.{Field, StoredField, TextField}
 import org.apache.lucene.index.{IndexWriter, IndexWriterConfig}
 import org.apache.lucene.store.{Directory, FSDirectory}
 
-import java.io.File
-import java.nio.file.Path
-import scala.util.{Failure, Success, Try}
-
 /**
  * Reporter that stores comparison results in a Lucene index.
  *
  * The report is written as flat stored fields compatible with the pipe reporter
  * output, while the configured field is indexed with the shared NGAnalyzer so
  * it can be searched by n-gram similarity.
+ *
+ * @param index directory of the report index (opened by the constructor)
+ * @param fieldToIndex report field (after renaming) analyzed for searching;
+ *                     every written pair must have it
+ * @param append true to add to an existing index, false to recreate it
+ * @param fieldNameMapping renames applied to the report field names, such as
+ *                         "id_1" -> "id"
+ * @param minTrue minimum number of {@code yes} results for a pair to be stored
  */
 class LuceneReporter(index: String,
                      fieldToIndex: String,
@@ -33,13 +42,14 @@ class LuceneReporter(index: String,
   private val writer: IndexWriter = new IndexWriter(directory, config)
 
   /**
-   * Writes the comparison results.
+   * Stores the pair as one Lucene document when it has at least
+   * {@code minTrue} similar results (see {@link LuceneReporter.reportFields}).
    *
-   * @param originalDoc source document used in the comparison
-   * @param currentDoc candidate document being evaluated
-   * @param otherFields additional field names to include in the output
-   * @param results comparison results produced for the document pair
-   * @return result of writing the comparison output
+   * @param originalDoc source document
+   * @param currentDoc candidate document
+   * @param otherFields extra fields stored as "<field>_1" and "<field>_2"
+   * @param results comparator results of the pair
+   * @return failure when {@code fieldToIndex} is missing or the index cannot be written
    */
   override def writeResults(originalDoc: Document,
                             currentDoc: Document,
@@ -51,8 +61,9 @@ class LuceneReporter(index: String,
     else Success(())
 
   /**
-   * Closes the underlying resources.
-   * @return result of closing the underlying resources
+   * Merges the index into one segment and closes the writer, the analyzer and
+   * the directory; all are attempted even when one fails.
+   * @return the first failure, or success
    */
   override def close(): Try[Unit] =
     val closedWriter: Try[Unit] = Try:
@@ -68,8 +79,11 @@ class LuceneReporter(index: String,
   /**
    * Adds one Lucene document for the current comparison.
    *
+   * {@code fieldToIndex} is analyzed and stored; the other fields are only
+   * stored. Repeated names (one set per comparator result) are kept.
+   *
    * @param fields report fields to store
-   * @return result of adding the document to the Lucene index
+   * @return failure when {@code fieldToIndex} is absent or the write fails
    */
   private def addDocument(fields: Seq[(String, String)]): Try[Unit] =
     Try:
@@ -82,6 +96,7 @@ class LuceneReporter(index: String,
       require(fields.exists(_._1 == fieldToIndex), s"Field to index [$fieldToIndex] is not present in the report fields.")
       writer.addDocument(luceneDocument)
 
+/** Field building shared by {@link LuceneReporter} and its tests. */
 private[reporters] object LuceneReporter:
   private val fieldSeparator: String = "|"
 
@@ -89,14 +104,16 @@ private[reporters] object LuceneReporter:
    * Checks whether a comparison result set satisfies the reporter threshold.
    *
    * @param results comparison results produced for the current document pair
-   * @param minTrue minimum number of successful comparator results required
-   * @return true when the result set should be written
+   * @param minTrue minimum number of {@code yes} results required
+   * @return true when the pair has at least {@code minTrue} {@code yes} results
    */
   def shouldWriteResults(results: Seq[CompResult], minTrue: Int): Boolean =
     results.count(_.isSimilar == SimilarityStatus.yes) >= minTrue
 
   /**
-   * Builds the flat field list stored in the Lucene report document.
+   * Builds the flat field list stored in the Lucene report document, in the
+   * same column order as {@link PipeReporter}: "<field>_1"/"<field>_2" per
+   * extra field, then eight fields per result (repeated names).
    *
    * @param originalDoc source document used in the comparison
    * @param currentDoc candidate document being evaluated
@@ -126,17 +143,18 @@ private[reporters] object LuceneReporter:
    *
    * @param doc document that provides the field values
    * @param fieldName field name to collect
-   * @return joined field value, or the empty string when absent
+   * @return values joined with "|", or the empty string when absent
    */
   private def collectField(doc: Document,
                            fieldName: String): String =
     doc.fields.filter(_._1 == fieldName).map(_._2).mkString(fieldSeparator)
 
   /**
-   * Returns the flat fields for a comparison result.
+   * Returns the eight report fields of a comparator result.
    *
    * @param result comparison result to serialize
-   * @return flat Lucene fields derived from the comparison result
+   * @return Comparator, Field, originalField, currentField, originalFieldOther,
+   *         currentFieldOther (empty when absent), Similarity and isSimilar
    */
   private def resultFields(result: CompResult): Seq[(String, String)] =
     Seq(

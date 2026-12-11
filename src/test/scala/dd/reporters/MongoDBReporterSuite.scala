@@ -2,6 +2,10 @@ package dd.reporters
 
 import _root_.dd.interfaces.{CompResult, SimilarityStatus}
 
+/**
+ * Tests MongoDBReporter without a server: the nested per-field result
+ * document and the minTrue threshold.
+ */
 class MongoDBReporterSuite extends munit.FunSuite:
   test("resultFieldFor exports CompResult nested by field name"):
     val result = CompResult(

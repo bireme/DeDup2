@@ -2,6 +2,10 @@ package dd.tools
 
 import dd.interfaces.Document
 
+/**
+ * Tests SQL2CSV record quoting with the configured separator and the
+ * conversion of documents into ordered fields (repeated fields as JSON arrays).
+ */
 class SQL2CSVSuite extends munit.FunSuite:
   test("csvRecord uses configured field separator"):
     val record = SQL2CSV.csvRecord(Seq("1", "Title with comma, untouched", "ok"), '|')

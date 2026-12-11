@@ -1,11 +1,11 @@
 package dd.tools
 
+import scala.io.Source
+import scala.util.{Failure, Success, Try, Using}
+
 import dd.NGAnalyzer
 import dd.interfaces.{DocsProducer, Document}
 import dd.producers.{MySqlProducerConfig, MysqlProducer}
-
-import scala.io.Source
-import scala.util.{Failure, Success, Try, Using}
 
 /**
  * Command-line utility that converts SQL query results into a Lucene index.
@@ -14,9 +14,8 @@ import scala.util.{Failure, Success, Try, Using}
  * `SQL2Json`, and applies the Lucene indexing flow used by `CSV2Lucene`.
  */
 object SQL2Lucene:
-  /**
-   * Command usage information shown when required parameters are missing.
-   */
+
+  /** Usage text, returned as the error message when a required parameter is missing. */
   private val usageMessage: String =
     """usage: SQL2Lucene <options>
       |options:
@@ -40,6 +39,8 @@ object SQL2Lucene:
       |	[-splitDocumentField=<name>] JSON-array field whose occurrences are emitted as separate Lucene documents.
       |	[-sqlEncoding=<str>]    SQL file character encoding. Default is 'utf-8'
       |	[-repetitiveField=<name>[,<name>,...,<name>]] Fields split into multiple documents when repetitiveSep is found.
+      |	                        Default is 'title'. Only plain-text columns are split: columns mapped
+      |	                        in -jsonFieldFile are expanded by their JSON rules (see -splitDocumentField).
       |	[-repetitiveSep=<str>]  Separator used by repetitiveField. Default is '//@//'.
       |
       |aliases:
@@ -47,10 +48,11 @@ object SQL2Lucene:
       |	-sqls and -sqlf are accepted as aliases for -sqlfs.""".stripMargin
 
   /**
-   * Entry point used when the utility is executed from the command line.
+   * Command-line entry point; prints a success message or the error (the
+   * usage text when an option is missing) on standard error. The exit
+   * status is always 0.
    *
-   * @param args command-line arguments received by the utility
-   * @return no value; this method delegates to the main workflow
+   * @param args options described in the usage text (legacy aliases accepted)
    */
   def main(args: Array[String]): Unit =
     run(args) match
@@ -58,10 +60,13 @@ object SQL2Lucene:
       case Failure(exception) => Console.err.println(s"Indexing SQL records failed: ${exception.getMessage}")
 
   /**
-   * Executes the SQL-to-Lucene indexing workflow.
+   * Builds the MySQL configuration from the options and recreates the index.
+   * The port defaults to 3306; repetitive fields default to "title" with
+   * separator "//@//".
    *
-   * @param args command-line arguments received by the utility
-   * @return result of the complete indexing operation
+   * @param args options described in the usage text
+   * @return failure for missing options, invalid files or field lists, a
+   *         field to index absent from importFields, or an indexing error
    */
   private def run(args: Array[String]): Try[Unit] =
     for
@@ -76,7 +81,7 @@ object SQL2Lucene:
       fieldToIndex = parameters("fieldToIndex")
       _ <- validateFieldToIndex(importFields, fieldToIndex)
       repetitiveFields = parseRepetitiveFields(parameters.get("repetitiveField"))
-      repetitiveSep = parameters.get("repetitiveSep").orElse(repetitiveFields.map(_ => "//@//"))
+      repetitiveSep = parameters.get("repetitiveSep").orElse(repetitiveFields.map(_ => MysqlProducer.DefaultRepetitiveSep))
       splitDocumentField = parameters.get("splitDocumentField").filter(_.nonEmpty)
       conf = MySqlProducerConfig(
         mySqlHost = parameters("mySqlHost"),
@@ -95,20 +100,23 @@ object SQL2Lucene:
     yield ()
 
   /**
-   * Parses command-line arguments into a name/value map.
+   * Parses {@code -name=value} and {@code --flag} arguments
+   * (see {@link Tools.parseCommandLineArgs}).
    *
-   * @param args command-line arguments received by the utility
-   * @return parsed parameter map
+   * @param args command-line arguments
+   * @return option names mapped to their values (empty for flags)
    */
   private def parseArgs(args: Array[String]): Try[Map[String, String]] = {
     Tools.parseCommandLineArgs(args)
   }
 
   /**
-   * Normalizes legacy MySQL2Lucene option names to the current SQL tool names.
+   * Normalizes legacy MySQL2Lucene option names (host, port, user, pswd,
+   * dbnm, sqls, sqlf) to the current SQL tool names.
    *
    * @param parameters parsed command-line parameter map
-   * @return parameter map with aliases copied to their canonical names
+   * @return parameter map with aliases copied to their canonical names; a
+   *         canonical option already given wins over its alias
    */
   private def normalizeAliases(parameters: Map[String, String]): Map[String, String] =
     Seq(
@@ -125,11 +133,11 @@ object SQL2Lucene:
         else map.get(alias).map(value => map + (canonical -> value)).getOrElse(map)
 
   /**
-   * Validates whether the required parameters are present.
+   * Checks that every required option was given.
    *
-   * @param parameters parsed command-line parameter map
-   * @param required parameter names that must be available
-   * @return result indicating whether the validation succeeded
+   * @param parameters parsed command-line options
+   * @param required option names that must be present
+   * @return failure carrying the usage text when an option is missing
    */
   private def requireParameters(parameters: Map[String, String],
                                 required: String*): Try[Unit] =
@@ -137,10 +145,10 @@ object SQL2Lucene:
     else Failure(IllegalArgumentException(usageMessage))
 
   /**
-   * Prints the resolved parameters to the standard output.
+   * Prints the options to standard output, one per line, with passwords
+   * masked (see {@link Tools.loggableParameter}).
    *
-   * @param parameters parsed command-line parameter map
-   * @return no value; this method logs the effective parameters
+   * @param parameters parsed command-line options
    */
   private def logParameters(parameters: Map[String, String]): Unit =
     println("Parameters:")
@@ -148,10 +156,13 @@ object SQL2Lucene:
     println()
 
   /**
-   * Parses the optional JSON field remapping configuration file.
+   * Reads the JSON field mapping file: one {@code column=jsonField[->newField]}
+   * per line (see {@link MysqlProducer.parseJsonFieldMappingLine}), blank
+   * lines ignored.
    *
-   * @param jsonFieldFile optional path to the remapping configuration
-   * @return result containing the parsed JSON field mapping when available
+   * @param jsonFieldFile optional path of the mapping file
+   * @return per column, map from JSON key to output field; None without a
+   *         file; failure for an unreadable file or an invalid line
    */
   private def parseJsonFieldMapping(jsonFieldFile: Option[String]): Try[Option[Map[String, Map[String, String]]]] =
     jsonFieldFile.fold[Try[Option[Map[String, Map[String, String]]]]](Success(None)):
@@ -169,8 +180,8 @@ object SQL2Lucene:
   /**
    * Loads the import field list from inline text or an external file.
    *
-   * @param importFields raw importFields argument received from the command line
-   * @return field list content ready to be parsed
+   * @param importFields raw option; "file=<path>" reads the list from that file
+   * @return field list text, or a failure when the file cannot be read
    */
   private def readImportFields(importFields: String): Try[String] =
     if importFields.startsWith("file=") then
@@ -180,8 +191,9 @@ object SQL2Lucene:
   /**
    * Parses the optional importFields parameter into a field name set.
    *
-   * @param importFields raw importFields parameter received from the command line
-   * @return result containing the selected field names, or none when all fields should be imported
+   * @param importFields raw importFields option
+   * @return the selected field names, None when all fields should be imported,
+   *         or a failure for an unreadable file or an empty list
    */
   private def parseImportFieldsParameter(importFields: Option[String]): Try[Option[Set[String]]] =
     importFields.fold[Try[Option[Set[String]]]](Success(None)):
@@ -194,8 +206,8 @@ object SQL2Lucene:
   /**
    * Parses importFields content into a field name set.
    *
-   * @param importFieldsContent raw field list content to parse
-   * @return result containing the selected field names
+   * @param importFieldsContent names separated by commas or line breaks
+   * @return the trimmed names, or a failure when there is none
    */
   private def parseImportFields(importFieldsContent: String): Try[Set[String]] =
     Try:
@@ -215,7 +227,7 @@ object SQL2Lucene:
    *
    * @param importFields optional field names selected for export
    * @param fieldToIndex field requested for Lucene text indexing
-   * @return result indicating whether the validation succeeded
+   * @return failure when importFields is given and lacks {@code fieldToIndex}
    */
   private def validateFieldToIndex(importFields: Option[Set[String]],
                                    fieldToIndex: String): Try[Unit] =
@@ -225,13 +237,14 @@ object SQL2Lucene:
       case _ => Success(())
 
   /**
-   * Indexes records selected by the configured SQL files into one Lucene index.
+   * Indexes records selected by the configured SQL files into one Lucene index,
+   * recreated with an {@link NGAnalyzer} (see {@link Tools.createLuceneIndex}).
    *
-   * @param conf base database configuration used during indexing
+   * @param conf database configuration, including the SQL files
    * @param index index destination path
    * @param fieldToIndex document field indexed for similarity searches
    * @param importFields optional field names allowed in Lucene documents
-   * @return result of indexing all SQL files
+   * @return failure when the database or the index fails
    */
   private def indexRecords(conf: MySqlProducerConfig,
                            index: String,
@@ -245,13 +258,13 @@ object SQL2Lucene:
     result
 
   /**
-   * Parses the optional list of repetitive fields.
+   * Parses the comma-separated list of repetitive fields.
    *
-   * @param repetitiveField raw repetitive field parameter
-   * @return configured repetitive fields when available
+   * @param repetitiveField raw option; {@link MysqlProducer.DefaultRepetitiveField} when absent
+   * @return the field names (always defined)
    */
   private def parseRepetitiveFields(repetitiveField: Option[String]): Option[Set[String]] =
-    Some(repetitiveField.getOrElse("title").trim.split(" *, *").toSet)
+    Some(repetitiveField.getOrElse(MysqlProducer.DefaultRepetitiveField).trim.split(" *, *").toSet)
 
   /**
    * Wraps a producer so only importFields-selected fields are written to Lucene.
@@ -265,7 +278,10 @@ object SQL2Lucene:
     importFields match
       case Some(selectedFields) =>
         new DocsProducer:
-          /** Returns documents restricted to the configured import fields. */
+          /**
+           * Returns the source documents restricted to the import fields.
+           * @return lazy iterator of the filtered documents
+           */
           override def getDocuments: Iterator[Document] =
             producer.getDocuments.map:
               document =>

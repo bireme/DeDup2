@@ -1,13 +1,13 @@
 package dd.reporters
 
+import scala.collection.mutable
+import scala.jdk.CollectionConverters.BufferHasAsJava
+import scala.util.{Failure, Success, Try}
+
 import com.mongodb.client.model.InsertManyOptions
 import com.mongodb.client.{MongoClient, MongoClients, MongoCollection, MongoDatabase}
 import dd.interfaces.{CompResult, Document, Reporter, SimilarityStatus}
 import org.bson
-
-import scala.collection.mutable
-import scala.jdk.CollectionConverters.BufferHasAsJava
-import scala.util.{Failure, Success, Try}
 
 /**
  * Reporter that stores comparison results in a MongoDB collection.
@@ -15,6 +15,18 @@ import scala.util.{Failure, Success, Try}
  * The reporter converts each document comparison into a BSON document, buffers
  * the generated records in memory, and flushes them in batches to MongoDB for
  * more efficient persistence.
+ *
+ * @param database MongoDB database name
+ * @param collection collection that receives the report documents
+ * @param append true to keep the existing documents, false to drop the
+ *               collection when the reporter is created
+ * @param host MongoDB host, default "localhost"; may include ":port"
+ * @param port MongoDB port, default 27017
+ * @param user user name; credentials are used only together with the password
+ * @param password password
+ * @param minTrue minimum number of {@code yes} results for a pair to be stored
+ * @param flushResults true to insert every pair immediately instead of in
+ *                     batches of 100
  */
 class MongoDBReporter(database: String,
                       collection: String,
@@ -44,13 +56,15 @@ class MongoDBReporter(database: String,
   private val buffer: mutable.Buffer[bson.Document] = mutable.Buffer[bson.Document]()
 
   /**
-   * Writes the comparison results.
+   * Buffers the pair as one BSON document when it has at least
+   * {@code minTrue} similar results, inserting the batch when it is full.
    *
-   * @param originalDoc source document used in the comparison
-   * @param currentDoc candidate document being evaluated
-   * @param otherFields additional field names to include in the output
-   * @param results comparison results produced for the document pair
-   * @return result of writing the comparison output
+   * @param originalDoc source document
+   * @param currentDoc candidate document
+   * @param otherFields extra fields stored as "<field>_1" and "<field>_2"
+   *                    (first value only)
+   * @param results comparator results of the pair, one sub-document per field
+   * @return failure when a batch insert fails
    */
   override def writeResults(originalDoc: Document,
                             currentDoc: Document,
@@ -62,8 +76,10 @@ class MongoDBReporter(database: String,
     else Success(())
 
   /**
-   * Closes the underlying resources.
-   * @return result of closing the underlying resources
+   * Inserts the pending documents and closes the client, even when the
+   * insert fails.
+   * @return the insert failure (with the close failure suppressed), or the
+   *         close failure
    */
   override def close(): Try[Unit] =
     val flushed = flushBuffer(buffer, coll)
@@ -77,13 +93,14 @@ class MongoDBReporter(database: String,
         Failure(exception)
 
   /**
-   * Adds the document to the current MongoDB batch.
+   * Adds the document to the current batch and inserts the batch when
+   * {@code flushResults} is set or the batch reaches {@code maxSize}.
    *
-   * @param doc document to insert or serialize
-   * @param buffer buffer that stores documents before flushing them
+   * @param doc report document to add
+   * @param buffer pending documents
    * @param coll MongoDB collection that receives the buffered documents
-   * @param maxSize value of max size
-   * @return result of inserting the document into the buffer
+   * @param maxSize batch size that triggers the insert
+   * @return failure when the insert fails
    */
   private def insertDoc(doc: bson.Document,
                         buffer: mutable.Buffer[bson.Document],
@@ -95,11 +112,12 @@ class MongoDBReporter(database: String,
       _ => Option.when(flushResults || buffer.size >= maxSize)(flushBuffer(buffer, coll)).getOrElse(Success(()))
 
   /**
-   * Flushes the buffered MongoDB documents.
+   * Inserts the pending documents (unordered insert) and empties the buffer.
+   * The buffer is kept when the insert fails.
    *
-   * @param buffer buffer that stores documents before flushing them
+   * @param buffer pending documents
    * @param coll MongoDB collection that receives the buffered documents
-   * @return result of flushing the buffered documents
+   * @return failure when the insert fails
    */
   private def flushBuffer(buffer: mutable.Buffer[bson.Document],
                           coll: MongoCollection[bson.Document]): Try[Unit] =
@@ -115,7 +133,9 @@ class MongoDBReporter(database: String,
    * @param currentDoc candidate document being evaluated
    * @param otherFields additional field names included in the output
    * @param results comparison results produced for the document pair
-   * @return BSON document representing the comparison output
+   * @return document with "<field>_1"/"<field>_2" keys followed by one
+   *         sub-document per result keyed by its field name (a later result
+   *         for the same field replaces an earlier one)
    */
   private def buildReportDocument(originalDoc: Document,
                                   currentDoc: Document,
@@ -133,11 +153,12 @@ class MongoDBReporter(database: String,
       case (doc, (key, value)) => doc.append(key, value)
 
   /**
-   * Returns the first value associated with a field in the provided document.
+   * Returns the first value of a field; repeated values are not joined, unlike
+   * the other reporters.
    *
    * @param document document that provides the field value
-   * @param fieldName field name associated with the operation
-   * @return first matching value when present, otherwise an empty string
+   * @param fieldName field to read
+   * @return first value, or an empty string when absent
    */
   private def getFieldValue(document: Document,
                             fieldName: String): String =
@@ -145,13 +166,14 @@ class MongoDBReporter(database: String,
       case (`fieldName`, value) => value
     .getOrElse("")
 
+/** Report document building shared by {@link MongoDBReporter} and its tests. */
 private[reporters] object MongoDBReporter:
   /**
    * Checks whether a comparison result set satisfies the reporter threshold.
    *
    * @param results comparison results produced for the current document pair
-   * @param minTrue minimum number of successful comparator results required
-   * @return true when the result set should be written
+   * @param minTrue minimum number of {@code yes} results required
+   * @return true when the pair has at least {@code minTrue} {@code yes} results
    */
   def shouldWriteResults(results: Seq[CompResult], minTrue: Int): Boolean =
     results.count(_.isSimilar == SimilarityStatus.yes) >= minTrue
@@ -161,7 +183,8 @@ private[reporters] object MongoDBReporter:
    * the MongoDB reporter.
    *
    * @param result comparison result currently being serialized
-   * @return BSON field entry derived from the result field name
+   * @return the result's field name and a sub-document with name, both raw
+   *         and compared values (empty when absent), similarity and isSimilar
    */
   def resultFieldFor(result: CompResult): (String, bson.Document) =
     result.fieldName -> new bson.Document()

@@ -3,14 +3,18 @@ package dd.heuristics
 import dd.interfaces.{CompResult, Document, Heuristics}
 import dd.tools.Util.*
 
-/** Applies the LIS duplicate-detection rules to MongoDB documents. */
+/**
+ * LIS duplicate rule: the candidates found by title similarity are
+ * duplicated when their links are the same.
+ */
 class LisHeuristic extends Heuristics:
   /**
-   * Classifies a document pair using title and URL comparator results.
+   * Classifies a pair by the raw values of the "link" result only.
    *
-   * @param doc document associated with the comparison pair
+   * @param doc candidate document of the pair; null is never duplicated
    * @param results comparator results for the pair
-   * @return {@code true} when the pair satisfies a LIS duplicate rule
+   * @return {@code true} when both links are present (not empty or "null")
+   *         and equal after trimming
    */
   override def isDuplicated(doc: Document, results: Seq[CompResult]): Boolean =
     if doc == null then false

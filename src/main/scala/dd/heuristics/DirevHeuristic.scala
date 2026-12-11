@@ -13,11 +13,13 @@ import dd.tools.Util.*
  */
 class DirevHeuristic extends Heuristics:
   /**
-   * Classifies a document pair using title, date, and URL comparator results.
+   * Classifies a pair by the "title" score and the raw "start_date" and
+   * "link" values.
    *
-   * @param doc document associated with the comparison pair
+   * @param doc candidate document of the pair; null is never duplicated
    * @param results comparator results for the pair
-   * @return {@code true} when the pair satisfies a DIREV duplicate rule
+   * @return {@code true} when the links are present and equal and, for titles
+   *         that are not identical, the start dates are present and equal too
    */
   override def isDuplicated(doc: Document, results: Seq[CompResult]): Boolean =
     if doc == null then false

@@ -1,10 +1,11 @@
 package dd.reporters
 
+import java.io.Writer
+
+import scala.util.Try
+
 import dd.interfaces.{CompResult, Document, Reporter, SimilarityStatus}
 import org.apache.commons.csv.CSVFormat
-
-import java.io.Writer
-import scala.util.Try
 
 /**
  * Reporter that serializes comparison results as delimited text output.
@@ -12,6 +13,17 @@ import scala.util.Try
  * The reporter optionally emits a header row, filters matches according to the
  * minimum number of successful comparator results, and writes the selected
  * fields plus comparison metadata into a pipe-separated stream.
+ *
+ * Each row has, for every extra field, its value in the source and in the
+ * candidate, followed by eight columns per comparator result (comparator,
+ * field, both raw values, both compared values, similarity, status). Values
+ * are trimmed. Not thread safe.
+ *
+ * @param writer destination; closed by {@link close}
+ * @param recordSeparator text written between rows (no separator after the last)
+ * @param putHeader true to write a header row before the first row
+ * @param minTrue minimum number of {@code yes} results for a pair to be written
+ * @param flushResults true to flush the writer after every row
  */
 class PipeReporter(writer: Writer,
                    recordSeparator: String,
@@ -26,13 +38,14 @@ class PipeReporter(writer: Writer,
   private var lineWritten: Boolean = false
 
   /**
-   * Writes the comparison results.
+   * Writes the header on the first call (even when this pair is skipped) and
+   * then the pair's row when it has at least {@code minTrue} similar results.
    *
-   * @param originalDoc source document used in the comparison
-   * @param currentDoc candidate document being evaluated
-   * @param otherFields additional field names to include in the output
-   * @param results comparison results produced for the document pair
-   * @return result of writing the comparison output
+   * @param originalDoc source document
+   * @param currentDoc candidate document
+   * @param otherFields extra fields of both documents written before the results
+   * @param results comparator results of the pair; must not be empty
+   * @return failure for empty results or a write error
    */
   override def writeResults(originalDoc: Document,
                             currentDoc: Document,
@@ -46,18 +59,19 @@ class PipeReporter(writer: Writer,
   }
 
   /**
-   * Closes the underlying resources.
-   * @return result of closing the underlying resources
+   * Closes the writer, which flushes the pending rows.
+   * @return failure when the writer cannot be closed
    */
   override def close(): Try[Unit] = Try(writer.close())
 
   /**
-   * Writes the output header row.
+   * Writes the header row: "<field>_1" and "<field>_2" for every extra field,
+   * then the eight result column names once per comparator result.
    *
    * @param format CSV format used to serialize the output
-   * @param otherFields additional field names to include in the output
-   * @param results comparison results produced for the document pair
-   * @return error message or unit result for the header write
+   * @param otherFields extra field names
+   * @param results results of the first pair, used to count the comparators
+   * @return failure when the writer fails
    */
   private def writeHeader(format: CSVFormat,
                           otherFields: Seq[String],
@@ -72,12 +86,13 @@ class PipeReporter(writer: Writer,
       flushIfRequested()
 
   /**
-   * Returns the selected extra fields for both documents.
+   * Returns the extra field values of both documents, alternating source and
+   * candidate for each field.
    *
-   * @param originalDoc source document used in the comparison
-   * @param currentDoc candidate document being evaluated
-   * @param otherFields additional field names to include in the output
-   * @return serialized extra fields for both documents
+   * @param originalDoc source document
+   * @param currentDoc candidate document
+   * @param otherFields extra field names
+   * @return two values per field; repeated values are joined with "|"
    */
   private def getOtherFields(originalDoc: Document,
                              currentDoc: Document,
@@ -97,21 +112,21 @@ class PipeReporter(writer: Writer,
       oField => Seq(collectField(originalDoc, oField), collectField(currentDoc, oField))
 
   /**
-   * Validates that a report row has comparison results.
+   * Validates that a pair has comparator results.
    *
-   * @param results comparison results produced for the current document pair
-   * @return successful result when the sequence is non-empty
+   * @param results comparator results of the current pair
+   * @return failure with "Empty results sequence" when there is none
    */
   private def requireNonEmpty(results: Seq[CompResult]): Try[Unit] =
     Try:
       require(results.nonEmpty, "Empty results sequence")
 
   /**
-   * Ensures the output header has been written before any data row.
+   * Writes the header if requested and not written yet.
    *
-   * @param otherFields additional field names included in the output
-   * @param results comparison results produced for the current document pair
-   * @return result of guaranteeing the header presence
+   * @param otherFields extra field names
+   * @param results comparator results of the current pair
+   * @return failure when the header cannot be written
    */
   private def ensureHeader(otherFields: Seq[String],
                            results: Seq[CompResult]): Try[Unit] =
@@ -120,13 +135,15 @@ class PipeReporter(writer: Writer,
       writeHeader(format, otherFields, results).map(_ => headerWritten = true)
 
   /**
-   * Writes the current row when it satisfies the configured threshold.
+   * Writes the current row, preceded by the record separator when another
+   * line was already written, if it has at least {@code minTrue} {@code yes}
+   * results.
    *
-   * @param originalDoc source document used in the comparison
-   * @param currentDoc candidate document being evaluated
-   * @param otherFields additional field names included in the output
-   * @param results comparison results produced for the current document pair
-   * @return result of writing the serialized row when eligible
+   * @param originalDoc source document
+   * @param currentDoc candidate document
+   * @param otherFields extra field names
+   * @param results comparator results of the current pair
+   * @return success when written or skipped; failure when the writer fails
    */
   private def writeRowIfEligible(originalDoc: Document,
                                  currentDoc: Document,
@@ -148,13 +165,13 @@ class PipeReporter(writer: Writer,
     if flushResults then writer.flush()
 
   /**
-   * Serializes the current comparison into an output row.
+   * Serializes the current pair into the row columns.
    *
-   * @param originalDoc source document used in the comparison
-   * @param currentDoc candidate document being evaluated
-   * @param otherFields additional field names included in the output
-   * @param results comparison results produced for the current document pair
-   * @return serialized row values ready to be written
+   * @param originalDoc source document
+   * @param currentDoc candidate document
+   * @param otherFields extra field names
+   * @param results comparator results of the current pair
+   * @return extra field values followed by eight values per result
    */
   private def serializeRow(originalDoc: Document,
                            currentDoc: Document,
@@ -164,10 +181,11 @@ class PipeReporter(writer: Writer,
     otherFieldValues ++ results.flatMap(getResultFields)
 
   /**
-   * Returns the serialized values of a comparison result.
+   * Returns the eight columns of a comparator result.
    *
    * @param result comparison result to serialize
-   * @return serialized representation of the comparison result
+   * @return name, field, original and current raw values, original and
+   *         current compared values (empty when absent), similarity and status
    */
   private def getResultFields(result: CompResult): Seq[String] =
     Seq(result.name, result.fieldName,

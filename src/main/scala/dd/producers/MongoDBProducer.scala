@@ -1,11 +1,11 @@
 package dd.producers
 
+import scala.jdk.CollectionConverters.*
+import scala.util.{Failure, Success, Try}
+
 import com.mongodb.client.{FindIterable, MongoClient, MongoClients, MongoCollection, MongoCursor}
 import dd.interfaces.{DocsProducer, Document}
 import org.bson.Document as BsonDocument
-
-import scala.jdk.CollectionConverters.*
-import scala.util.{Failure, Success, Try}
 
 /**
  * Immutable configuration used by the MongoDB-backed document producer.
@@ -59,8 +59,12 @@ class MongoDBProducer(conf: MongoDBProducerConfig) extends DocsProducer:
     conf.fields.map(_.map(MongoDBProducer.parseFieldMapping(_).get))
 
   /**
-   * Returns the produced documents.
-   * @return iterator of produced documents
+   * Runs the configured find (query, projection, cursor timeout) and converts
+   * the results lazily. An invalid query or projection, or a connection
+   * error, is reported on standard error, closes the client and yields no
+   * documents. The client is closed when the cursor is exhausted.
+   *
+   * @return lazy iterator of one document per MongoDB document
    */
   override def getDocuments: Iterator[Document] =
     Try:
@@ -108,20 +112,15 @@ class MongoDBProducer(conf: MongoDBProducerConfig) extends DocsProducer:
         LazyList.empty
 
   /**
-   * Closes the MongoDB cursor and its owning client.
+   * Closes the MongoDB cursor and its owning client, ignoring errors.
    *
    * @param cursor MongoDB cursor to close
-   * @return no value; this method performs best-effort resource cleanup
    */
   private def close(cursor: MongoCursor[BsonDocument]): Unit =
     Try(cursor.close())
     closeClient()
 
-  /**
-   * Closes the MongoDB client associated with this producer.
-   *
-   * @return no value; this method performs best-effort client cleanup
-   */
+  /** Closes the MongoDB client of this producer, ignoring errors. */
   private def closeClient(): Unit =
     Try(mongoClient.close())
 
@@ -133,6 +132,7 @@ class MongoDBProducer(conf: MongoDBProducerConfig) extends DocsProducer:
  * validated without opening a live MongoDB connection.
  */
 private[producers] object MongoDBProducer:
+  /** Separator of the values joined into one field (arrays, multiple matches). */
   val DefaultFieldSeparator = "¦"
 
   /**
@@ -147,8 +147,11 @@ private[producers] object MongoDBProducer:
   /**
    * Builds the MongoDB connection URI from the producer configuration.
    *
+   * Credentials are included only when both user and password are set. A
+   * host that already contains ":" is used as is when no port is configured.
+   *
    * @param conf MongoDB producer configuration
-   * @return MongoDB URI accepted by the Java driver
+   * @return URI such as {@code mongodb://user:pass@localhost:27017}
    */
   def mongoUri(conf: MongoDBProducerConfig): String =
     val usrPswStr = conf.user.flatMap:
@@ -166,7 +169,8 @@ private[producers] object MongoDBProducer:
    *
    * When field mappings are provided, only mapped values are emitted and the
    * configured order is preserved. Without mappings, all top-level BSON fields
-   * are emitted using their original names.
+   * are emitted using their original names. A path that does not exist gives
+   * an empty value; several values are joined with "¦".
    *
    * @param document BSON document returned by MongoDB
    * @param fields optional configured field mappings
@@ -242,7 +246,7 @@ private[producers] object MongoDBProducer:
    * expand into repeated internal fields.
    *
    * @param values resolved MongoDB values
-   * @return serialized field value
+   * @return values joined with "¦"
    */
   private def valuesToField(values: Seq[Any]): String =
     val strings = values.flatMap(valueToStrings)
@@ -256,7 +260,8 @@ private[producers] object MongoDBProducer:
    * field separator.
    *
    * @param value MongoDB/BSON value to serialize
-   * @return string representation values derived from the input
+   * @return one string per scalar value ({@code toString}; null becomes ""),
+   *         nested documents as compact JSON
    */
   private def valueToStrings(value: Any): Seq[String] =
     value match

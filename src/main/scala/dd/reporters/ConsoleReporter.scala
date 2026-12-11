@@ -1,9 +1,10 @@
 package dd.reporters
 
-import dd.interfaces.{CompResult, Document, Reporter}
-
 import java.io.Writer
+
 import scala.util.Try
+
+import dd.interfaces.{CompResult, Document, Reporter}
 
 /**
  * Reporter that writes JSON comparison results to the process console.
@@ -23,13 +24,14 @@ class ConsoleReporter(minTrue: Int = 0) extends Reporter:
   )
 
   /**
-   * Writes one eligible comparison result as JSON to the console.
+   * Writes the pair as pretty-printed JSON to standard output when it has at
+   * least {@code minTrue} similar results.
    *
-   * @param originalDoc source document used in the comparison
-   * @param currentDoc candidate document being evaluated
-   * @param otherFields additional field names to include in the output
-   * @param results comparison results produced for the document pair
-   * @return result of writing the comparison output
+   * @param originalDoc source document
+   * @param currentDoc candidate document
+   * @param otherFields extra fields of both documents written with the results
+   * @param results comparator results of the pair
+   * @return failure when the pair cannot be serialized or written
    */
   override def writeResults(originalDoc: Document,
                             currentDoc: Document,
@@ -37,7 +39,10 @@ class ConsoleReporter(minTrue: Int = 0) extends Reporter:
                             results: Seq[CompResult]): Try[Unit] =
     delegate.writeResults(originalDoc, currentDoc, otherFields, results)
 
-  /** Closes the JSON array and flushes the console without closing stdout. */
+  /**
+   * Closes the JSON array and flushes the console without closing stdout.
+   * @return failure when the output cannot be written
+   */
   override def close(): Try[Unit] = delegate.close()
 
   /** Writer adapter that keeps the process standard output open. */

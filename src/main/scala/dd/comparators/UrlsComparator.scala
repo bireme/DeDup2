@@ -1,12 +1,13 @@
 package dd.comparators
 
-import dd.tools.UrlIdentity
-import dd.interfaces.{CompResult, Comparator, Document, SimilarityStatus}
-
 import java.net.{URI, URLDecoder}
 import java.nio.charset.StandardCharsets
+
 import scala.util.Try
 import scala.util.matching.Regex
+
+import dd.interfaces.{CompResult, Comparator, Document, SimilarityStatus}
+import dd.tools.UrlIdentity
 
 /**
  * One parsed URL.
@@ -51,17 +52,24 @@ class UrlsComparator(fieldName: String,
                      occSeparator: String = UrlsComparator.DefaultOccSeparator,
                      followRedirects: Boolean = true) extends Comparator:
   /**
-   * Compares the input documents and returns the comparison result.
+   * Compares the URLs of two documents (see the class description). May
+   * access the network when {@code followRedirects} is set.
    *
-   * @param originalDoc source document used in the comparison
-   * @param currentDoc candidate document being evaluated
-   * @return comparison result describing the evaluated documents
+   * @param originalDoc source document
+   * @param currentDoc candidate document
+   * @return for a match, score 1, {@code yes} and the matching pair (raw and
+   *         cleaned); otherwise score 0, {@code no} (or {@code undefined}
+   *         when a side has no valid URL) and all URLs joined
    */
   override def compare(originalDoc: Document,
                        currentDoc: Document): CompResult =
     val oriUrls: Seq[UrlElement] = getUrls(originalDoc)
     val curUrls: Seq[UrlElement] = getUrls(currentDoc)
 
+    /**
+     * Enumerates every (original, current) URL pair; a new iterator per call,
+     * so the stored and the redirect passes each traverse all pairs.
+     */
     def pairs: Iterator[(UrlElement, UrlElement)] =
       for oriUrl <- oriUrls.iterator; curUrl <- curUrls.iterator yield (oriUrl, curUrl)
 
@@ -105,6 +113,7 @@ class UrlsComparator(fieldName: String,
       .collect { case (`fieldName`, value) => value }
       .flatMap(UrlsComparator.urlElements(_, occSeparator))
 
+/** URL parsing, cleaning and identity rules used by {@link UrlsComparator}. */
 object UrlsComparator:
   /** Default separator of the URLs inside a field value. */
   val DefaultOccSeparator: String = "//@//"
@@ -167,9 +176,21 @@ object UrlsComparator:
   private def finalUrl(url: UrlElement): Option[UrlElement] =
     UrlIdentity.finalUri(url.rawUrl).flatMap(uri => fromUri(uri.toString, uri))
 
-  /** Same host (ignoring case) and same port (all default ports are equal). */
+  /**
+   * Checks whether two URLs are on the same site.
+   *
+   * @param originalUrl URL of the original document
+   * @param currentUrl URL of the current document
+   * @return true for the same host (ignoring case) and port, where no port,
+   *         80 and 443 are all equal
+   */
   private def sameSite(originalUrl: UrlElement,
                        currentUrl: UrlElement): Boolean =
+    /**
+     * Normalizes the port so that every default port compares equal.
+     * @param url parsed URL
+     * @return -1 for no port, 80 or 443; the port itself otherwise
+     */
     def port(url: UrlElement): Int = if DefaultPorts.contains(url.port) then -1 else url.port
     Option(originalUrl.host).exists(_.equalsIgnoreCase(currentUrl.host)) && port(originalUrl) == port(currentUrl)
 
@@ -184,6 +205,11 @@ object UrlsComparator:
    */
   private[dd] def sameIdOrPath(originalUrl: UrlElement,
                                currentUrl: UrlElement): Boolean =
+    /**
+     * Reads the document identifier parameter of a URL.
+     * @param url parsed URL
+     * @return value of "id", else of "pid", else an empty string
+     */
     def id(url: UrlElement): String = url.params.get("id").orElse(url.params.get("pid")).getOrElse("")
     val originalId: String = id(originalUrl)
     val currentId: String = id(currentUrl)
@@ -219,6 +245,9 @@ object UrlsComparator:
    * Builds the URL element of a parsed URI.
    *
    * @param rawUrl URL as stored, kept in the element
+   * Query parameters are split on "&" and "=" without decoding; a repeated
+   * parameter keeps its last value.
+   *
    * @param uri parsed URI
    * @return the URL element, or None when the URI is not an absolute URL
    */
@@ -264,7 +293,13 @@ object UrlsComparator:
 
     trimmed.flatMap(char => IllegalChars.getOrElse(char, char.toString))
 
-  /** Replaces {@code &amp;} until none is left, covering double escaping. */
+  /**
+   * Replaces {@code &amp;} until none is left, covering double escaping
+   * ("&amp;amp;" becomes "&").
+   *
+   * @param value URL text
+   * @return text without "&amp;"
+   */
   @annotation.tailrec
   private def unescapeAmp(value: String): String =
     val replaced: String = value.replace("&amp;", "&")

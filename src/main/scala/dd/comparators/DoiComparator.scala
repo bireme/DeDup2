@@ -1,8 +1,8 @@
 package dd.comparators
 
-import dd.interfaces.{CompResult, Comparator, Document, SimilarityStatus}
-
 import scala.util.matching.Regex
+
+import dd.interfaces.{CompResult, Comparator, Document, SimilarityStatus}
 
 /**
  * Comparator of DOI fields.
@@ -22,11 +22,13 @@ import scala.util.matching.Regex
 class DoiComparator(fieldName: String,
                     occSeparator: String = "//@//") extends Comparator:
   /**
-   * Compares the input documents and returns the comparison result.
+   * Compares the DOIs of the two documents (see the class description).
    *
-   * @param originalDoc source document used in the comparison
-   * @param currentDoc candidate document being evaluated
-   * @return comparison result describing the evaluated documents
+   * @param originalDoc source document
+   * @param currentDoc candidate document
+   * @return score 1 and {@code yes} when a DOI is shared, score 0 and {@code no}
+   *         when not, {@code undefined} when either side has no valid DOI list;
+   *         the reported "other" values are the DOIs without prefix, in lower case
    */
   override def compare(originalDoc: Document,
                        currentDoc: Document): CompResult =
@@ -56,6 +58,7 @@ class DoiComparator(fieldName: String,
       .map(_.trim)
       .filter(_.nonEmpty)
 
+/** DOI recognition and canonical form used by {@link DoiComparator}. */
 object DoiComparator:
   /**
    * A DOI ("10." + registrant code of 4 to 9 digits + "/" + suffix), optionally
@@ -83,6 +86,6 @@ object DoiComparator:
    */
   private[dd] def dois(occurrences: Seq[String]): Option[Seq[String]] =
     val converted: Seq[Option[String]] = occurrences.map:
-      case DoiRegex(doi) => Some(doi.toLowerCase)
+      case DoiRegex(doi) => Some(doi.toLowerCase(java.util.Locale.ROOT))
       case _ => None
     if converted.nonEmpty && converted.forall(_.nonEmpty) then Some(converted.flatten) else None

@@ -1,21 +1,21 @@
 package dd.tools
 
-import dd.comparators.UrlsComparator
-import dd.interfaces.SimilarityStatus
-import dd.interfaces.SimilarityStatus.{no, undefined, yes}
-
 import java.io.InputStream
 import java.net.URI
 import java.net.http.{HttpClient, HttpRequest, HttpResponse}
 import java.nio.charset.{Charset, StandardCharsets}
 import java.security.MessageDigest
-import java.text.Normalizer
 import java.time.Duration
 import java.util.HexFormat
-import java.util.concurrent.{CompletableFuture, ConcurrentHashMap, ExecutorService, Executors, Future, TimeUnit}
+import java.util.concurrent.{Callable, CompletableFuture, ConcurrentHashMap, ExecutorService, Executors, Future, TimeUnit}
+
 import scala.collection.mutable
-import scala.util.{Try, Using}
 import scala.util.matching.Regex
+import scala.util.{Try, Using}
+
+import dd.comparators.UrlsComparator
+import dd.interfaces.SimilarityStatus
+import dd.interfaces.SimilarityStatus.{no, undefined, yes}
 
 /**
  * Decides whether two URLs point to the same document. The checks run in
@@ -39,6 +39,11 @@ import scala.util.matching.Regex
  * every pair. Each URL is downloaded by one thread at a time (other threads
  * wait for its result), a whole download is limited to 60 seconds, requests
  * to the same host are spaced out and 429/5xx answers are retried.
+ *
+ * {@link finalUri} only needs the address reached after the redirects: it
+ * does not read the body and keeps only that address, in a cache of its own.
+ * The body is read and analysed (hash, metadata, visible text) only for the
+ * content layers ({@link status}).
  */
 object UrlIdentity:
   /** Identifiers of a document, by kind: doi, scielo_pid, scielo_aid, canonical. */
@@ -105,12 +110,25 @@ object UrlIdentity:
       .followRedirects(HttpClient.Redirect.NORMAL)
       .build()
 
-  /** Pages downloaded successfully, by URL. */
+  /**
+   * Successful answer to a request.
+   *
+   * @param finalUri address reached after redirects
+   * @param contentType Content-Type header, or an empty string
+   * @param body body, limited to {@code MaxBodyBytes}; empty when it was not read
+   */
+  private final case class Response(finalUri: URI, contentType: String, body: Array[Byte])
+
+  /** Final addresses of URLs requested without reading the body, by URL. */
+  private val addresses: ConcurrentHashMap[String, URI] = ConcurrentHashMap()
+  /** Pages downloaded and analysed successfully, by URL. */
   private val cache: ConcurrentHashMap[String, Page] = ConcurrentHashMap()
-  /** Time (epoch millis) of the last failed download, by URL. */
+  /** Time (epoch millis) of the last failed request, by URL (shared by both caches). */
   private val failures: ConcurrentHashMap[String, java.lang.Long] = ConcurrentHashMap()
-  /** Downloads in progress, by URL, so that each URL is downloaded by one thread at a time. */
-  private val inFlight: ConcurrentHashMap[String, CompletableFuture[Option[Page]]] = ConcurrentHashMap()
+  /** Address requests in progress, by URL, so that each URL is requested by one thread at a time. */
+  private val addressesInFlight: ConcurrentHashMap[String, CompletableFuture[Option[URI]]] = ConcurrentHashMap()
+  /** Page downloads in progress, by URL, so that each URL is downloaded by one thread at a time. */
+  private val pagesInFlight: ConcurrentHashMap[String, CompletableFuture[Option[Page]]] = ConcurrentHashMap()
   /** Runs each download in its own virtual thread, so that it can be abandoned on timeout. */
   private lazy val downloadExecutor: ExecutorService = Executors.newVirtualThreadPerTaskExecutor()
   private val nextRequest: mutable.Map[String, Long] = mutable.Map()
@@ -141,11 +159,27 @@ object UrlIdentity:
       else if statuses.contains(no) then no
       else undefined
 
-  /** Layer 1: compares the identifiers written in the URLs, without network access. */
+  /**
+   * Layer 1: compares the identifiers written in the URLs (DOI, SciELO pid,
+   * SciELO article id), without network access.
+   *
+   * @param original URL of the original document
+   * @param current URL of the current document
+   * @return decision of the first identifier kind found in both URLs, or
+   *         {@code undefined} when they share none
+   */
   private[dd] def offlineStatus(original: String, current: String): SimilarityStatus =
     compareIdentifiers(urlIdentifiers(original), urlIdentifiers(current))
 
-  /** Layers 2 to 4: download both URLs and compare address, metadata and text. */
+  /**
+   * Layers 2 to 4: downloads both URLs and compares the final address, then
+   * the identifiers of the URLs and page metadata, then the contents.
+   *
+   * @param original URL of the original document
+   * @param current URL of the current document
+   * @return {@code yes} or {@code no} from the first decisive layer;
+   *         {@code undefined} when a download fails or nothing decides
+   */
   private def onlineStatus(original: String, current: String): SimilarityStatus =
     (page(original), page(current)) match
       case (Some(originalPage), Some(currentPage)) =>
@@ -157,14 +191,30 @@ object UrlIdentity:
             case decided => decided
       case _ => undefined
 
-  /** Layer 4: identical bodies or similar visible text. */
+  /**
+   * Layer 4: identical bodies or similar visible text.
+   *
+   * @param original page of the original URL
+   * @param current page of the current URL
+   * @return {@code yes} for equal body hashes or text similarity of at least
+   *         {@code MinTextSimilarity}; {@code undefined} when a page has no
+   *         text (not HTML); {@code no} otherwise
+   */
   private def compareContents(original: Page, current: Page): SimilarityStatus =
     if original.bodyHash == current.bodyHash then yes
     else if original.shingles.isEmpty || current.shingles.isEmpty then undefined
     else if jaccard(original.shingles, current.shingles) >= MinTextSimilarity then yes
     else no
 
-  /** The first identifier kind present on both sides decides. */
+  /**
+   * Compares identifiers in the priority order of {@code IdentifierKinds}:
+   * the first kind present on both sides decides.
+   *
+   * @param original identifiers of the original document
+   * @param current identifiers of the current document
+   * @return {@code yes} when that identifier is equal, {@code no} when it
+   *         differs, {@code undefined} when no kind is shared
+   */
   private def compareIdentifiers(original: Identifiers, current: Identifiers): SimilarityStatus =
     IdentifierKinds.find(kind => original.contains(kind) && current.contains(kind)) match
       case Some(kind) => if original(kind) == current(kind) then yes else no
@@ -175,17 +225,21 @@ object UrlIdentity:
    *
    * An ahead-of-print SciELO pid is ignored, because the article receives a
    * new pid when it is published in an issue.
+   *
+   * @param url URL as stored in the document
+   * @return "doi" (any host), "scielo_pid" and "scielo_aid" (SciELO hosts
+   *         only); empty for an invalid URL
    */
   private[dd] def urlIdentifiers(url: String): Identifiers =
     Try(URI.create(fetchUrl(url))).toOption.filter(_.getHost != null) match
       case None => Map.empty
       case Some(uri) =>
-        val host: String = uri.getHost.toLowerCase
+        val host: String = uri.getHost.toLowerCase(java.util.Locale.ROOT)
         val decoded: String = UrlsComparator.cleanUrl(url)
         val doi: Option[String] = extractDoi(decoded)
         val scielo: Boolean = host.contains("scielo")
         val pid: Option[String] =
-          if scielo then queryParameters(uri).get("pid").map(_.trim.toUpperCase).filter(isRegularPid)
+          if scielo then queryParameters(uri).get("pid").map(_.trim.toUpperCase(java.util.Locale.ROOT)).filter(isRegularPid)
           else None
         val articleId: Option[String] =
           if scielo then ScieloArticleRegex.findFirstMatchIn(Option(uri.getPath).getOrElse("")).map(_.group(1))
@@ -193,7 +247,12 @@ object UrlIdentity:
 
         doi.map("doi" -> _).toMap ++ pid.map("scielo_pid" -> _) ++ articleId.map("scielo_aid" -> _)
 
-  /** Indicates whether a SciELO pid is well formed and not ahead of print. */
+  /**
+   * Indicates whether a SciELO pid is well formed and not ahead of print.
+   *
+   * @param pid upper-case pid, such as "S0034-89102020000100201"
+   * @return false for a malformed pid or issue order "0050"
+   */
   private def isRegularPid(pid: String): Boolean =
     pid match
       case ScieloPidRegex(issue) => issue != AheadOfPrintIssue
@@ -210,11 +269,14 @@ object UrlIdentity:
 
   /**
    * Normalizes an address for comparison: no scheme, lower-case host without
-   * {@code www.}, no trailing slash and sorted query parameters, except the
-   * language and tracking ones.
+   * {@code www.}, no default port, no trailing slash and sorted query
+   * parameters, except the language and tracking ones ({@code utm_*} included).
+   *
+   * @param uri address to normalize
+   * @return text such as "example.org/a/b?id=1"
    */
   private[dd] def normalizeUrl(uri: URI): String =
-    val host: String = Option(uri.getHost).getOrElse("").toLowerCase.stripPrefix("www.")
+    val host: String = Option(uri.getHost).getOrElse("").toLowerCase(java.util.Locale.ROOT).stripPrefix("www.")
     val port: String = if uri.getPort < 0 || uri.getPort == 80 || uri.getPort == 443 then "" else s":${uri.getPort}"
     val path: String = Option(uri.getPath).getOrElse("").stripSuffix("/")
     val query: String = queryParameters(uri).toSeq
@@ -225,19 +287,29 @@ object UrlIdentity:
 
     s"$host$port$path${if query.isEmpty then "" else s"?$query"}"
 
-  /** Query parameters of a URI, with lower-case names. */
+  /**
+   * Parses the query parameters of a URI (decoded by {@link URI#getQuery}).
+   *
+   * @param uri address to read
+   * @return trimmed values by lower-case name; the last of a repeated name wins
+   */
   private def queryParameters(uri: URI): Map[String, String] =
     Option(uri.getQuery).toSeq
       .flatMap(_.split("&"))
       .filter(_.nonEmpty)
       .map(_.split("=", 2))
-      .map(parts => parts(0).trim.toLowerCase -> parts.lift(1).getOrElse("").trim)
+      .map(parts => parts(0).trim.toLowerCase(java.util.Locale.ROOT) -> parts.lift(1).getOrElse("").trim)
       .toMap
 
-  /** Extracts a lower-case DOI from a text, without trailing punctuation. */
+  /**
+   * Extracts the first DOI of a text.
+   *
+   * @param text text that may contain a DOI, such as a URL
+   * @return the DOI in lower case, without trailing ".,;:)]}", or None
+   */
   private[dd] def extractDoi(text: String): Option[String] =
     DoiRegex.findFirstMatchIn(text)
-      .map(_.group(1).reverse.dropWhile(".,;:)]}".contains(_)).reverse.toLowerCase)
+      .map(_.group(1).reverse.dropWhile(".,;:)]}".contains(_)).reverse.toLowerCase(java.util.Locale.ROOT))
 
   /**
    * Returns the address a URL ends at after following its redirects.
@@ -248,33 +320,62 @@ object UrlIdentity:
    *         root of a site
    */
   def finalUri(url: String): Option[URI] =
-    page(url).map(_.finalUri)
+    val key: String = fetchUrl(url)
+    // A page already analysed also knows its final address.
+    Option(cache.get(key)).map(_.finalUri)
+      .orElse(cached(key, addresses, addressesInFlight)(download(_, readBody = false).map(_.finalUri)))
 
   /**
-   * Downloads a URL and keeps the page in the cache when the download
-   * succeeds. A failure is remembered for {@code FailureTtlMillis}: until
-   * then the URL is not downloaded again. The download runs outside any
-   * cache lock, so a slow URL does not block requests for other URLs.
+   * Downloads a URL, reading its body, and analyses the page (hash, metadata
+   * and visible text) for the content layers. Results are cached by URL.
+   *
+   * @param url URL as stored in the document
+   * @return the analysed page, or None when the download failed recently or now
    */
   private[dd] def page(url: String): Option[Page] =
-    val key: String = fetchUrl(url)
-    Option(cache.get(key)).orElse:
+    cached(fetchUrl(url), cache, pagesInFlight):
+      download(_, readBody = true).map(response => toPage(response.finalUri, response.contentType, response.body))
+
+  /**
+   * Returns the cached value of a URL, or loads it and keeps it in the cache
+   * when the load succeeds. A failure is remembered for
+   * {@code FailureTtlMillis}: until then the URL is not requested again. The
+   * load runs outside any cache lock, so a slow URL does not block requests
+   * for other URLs, and is limited to {@code DownloadTimeout}.
+   *
+   * @param key URL ready to be requested (see {@link fetchUrl})
+   * @param store cache of loaded values
+   * @param running loads in progress, by URL
+   * @param load requests the URL; {@code None} on failure
+   * @return the value, or {@code None} when the URL could not be loaded
+   */
+  private def cached[T](key: String,
+                        store: ConcurrentHashMap[String, T],
+                        running: ConcurrentHashMap[String, CompletableFuture[Option[T]]])
+                       (load: String => Option[T]): Option[T] =
+    Option(store.get(key)).orElse:
       if recentFailure(key) then None
       else
-        val pending: CompletableFuture[Option[Page]] = CompletableFuture()
-        Option(inFlight.putIfAbsent(key, pending)) match
-          // Another thread is downloading the same URL: wait for its result.
-          case Some(running) => Try(running.join()).toOption.flatten
+        val pending: CompletableFuture[Option[T]] = CompletableFuture()
+        Option(running.putIfAbsent(key, pending)) match
+          // Another thread is requesting the same URL: wait for its result.
+          case Some(other) => Try(other.join()).toOption.flatten
           case None =>
-            val result: Option[Page] = Try(downloadWithDeadline(key)).toOption.flatten
+            val result: Option[T] = Try(withDeadline(() => load(key))).toOption.flatten
             // Waiting threads are always released, even when remember fails.
-            try remember(key, result)
+            try remember(key, store, result)
             finally
-              inFlight.remove(key, pending)
+              running.remove(key, pending)
               pending.complete(result)
             result
 
-  /** Indicates whether the download of a URL failed less than {@code FailureTtlMillis} ago. */
+  /**
+   * Indicates whether the download of a URL failed less than
+   * {@code FailureTtlMillis} ago; an expired failure is forgotten.
+   *
+   * @param key URL ready to be requested
+   * @return true while the failure is remembered
+   */
   private def recentFailure(key: String): Boolean =
     Option(failures.get(key)).exists: failedAt =>
       if System.currentTimeMillis() - failedAt < FailureTtlMillis then true
@@ -282,24 +383,34 @@ object UrlIdentity:
         failures.remove(key, failedAt)
         false
 
-  /** Keeps a downloaded page in the cache, or the time of the failure. */
-  private def remember(key: String, downloaded: Option[Page]): Unit =
-    downloaded match
+  /**
+   * Keeps a loaded value in its cache, or the time of the failure. A cache
+   * that exceeds {@code MaxCacheSize} entries is emptied first.
+   *
+   * @param key URL ready to be requested
+   * @param store cache of loaded values
+   * @param loaded value, or None for a failure
+   */
+  private def remember[T](key: String, store: ConcurrentHashMap[String, T], loaded: Option[T]): Unit =
+    loaded match
       case Some(value) =>
-        if cache.size > MaxCacheSize then cache.clear()
-        cache.put(key, value)
+        if store.size > MaxCacheSize then store.clear()
+        store.put(key, value)
       case None =>
         if failures.size > MaxCacheSize then failures.clear()
         failures.put(key, System.currentTimeMillis())
 
   /**
-   * Downloads a URL in a separate virtual thread, waiting at most
-   * {@code DownloadTimeout} for the whole download (connection, retries and
-   * body). On timeout the download thread is interrupted and the URL counts
+   * Runs a load in a separate virtual thread, waiting at most
+   * {@code DownloadTimeout} for the whole of it (connection, retries, body
+   * and analysis). On timeout the thread is interrupted and the URL counts
    * as a failure.
+   *
+   * @param load download and analysis to run
+   * @return its result, or None on timeout or error
    */
-  private def downloadWithDeadline(key: String): Option[Page] =
-    val task: Future[Option[Page]] = downloadExecutor.submit(() => download(key, 1))
+  private def withDeadline[T](load: () => Option[T]): Option[T] =
+    val task: Future[Option[T]] = downloadExecutor.submit((() => load()): Callable[Option[T]])
     try task.get(DownloadTimeout.toMillis, TimeUnit.MILLISECONDS)
     catch
       case _: Exception =>
@@ -307,15 +418,19 @@ object UrlIdentity:
         None
 
   /**
-   * Downloads a URL, retrying 429 and 5xx answers.
+   * Requests a URL, retrying 429 and 5xx answers.
    *
-   * @return the page, or {@code None} when the URL is invalid, unreachable,
+   * @param url URL ready to be requested
+   * @param readBody whether the body is read; otherwise it is closed unread
+   *                 and only the final address is known
+   * @param attempt number of this attempt, starting at 1
+   * @return the answer, or {@code None} when the URL is invalid, unreachable,
    *         does not answer with a 2xx status or ends at the root of a site
    */
-  private def download(url: String, attempt: Int): Option[Page] =
+  private def download(url: String, readBody: Boolean, attempt: Int = 1): Option[Response] =
     val response: Option[HttpResponse[InputStream]] =
       Try(URI.create(url)).toOption.filter(_.getHost != null).flatMap: uri =>
-        throttle(uri.getHost.toLowerCase)
+        throttle(uri.getHost.toLowerCase(java.util.Locale.ROOT))
         Try:
           val request: HttpRequest = HttpRequest.newBuilder(uri)
             .timeout(RequestTimeout)
@@ -328,18 +443,28 @@ object UrlIdentity:
 
     response match
       case Some(resp) if resp.statusCode() / 100 == 2 =>
-        val body: Option[Array[Byte]] = Using(resp.body())(_.readNBytes(MaxBodyBytes)).toOption
-        if isSiteRoot(resp.uri()) then None
-        else body.map(bytes => toPage(resp.uri(), resp.headers().firstValue("Content-Type").orElse(""), bytes))
+        val contentType: String = resp.headers().firstValue("Content-Type").orElse("")
+        if isSiteRoot(resp.uri()) || !readBody then
+          Try(resp.body().close())
+          if isSiteRoot(resp.uri()) then None
+          else Some(Response(resp.uri(), contentType, Array.emptyByteArray))
+        else
+          Using(resp.body())(_.readNBytes(MaxBodyBytes)).toOption
+            .map(bytes => Response(resp.uri(), contentType, bytes))
       case Some(resp) =>
         Try(resp.body().close())
         if (resp.statusCode() == 429 || resp.statusCode() / 100 == 5) && attempt < MaxAttempts then
           Thread.sleep(RetryDelayMillis * attempt)
-          download(url, attempt + 1)
+          download(url, readBody, attempt + 1)
         else None
       case None => None
 
-  /** Waits so that requests to the same host are at least {@code HostIntervalMillis} apart. */
+  /**
+   * Waits so that requests to the same host are at least
+   * {@code HostIntervalMillis} apart, reserving the next slot for the caller.
+   *
+   * @param host lower-case host name
+   */
   private def throttle(host: String): Unit =
     val waitMillis: Long = nextRequest.synchronized:
       val now: Long = System.currentTimeMillis()
@@ -348,17 +473,32 @@ object UrlIdentity:
       slot - now
     if waitMillis > 0 then Thread.sleep(waitMillis)
 
-  /** Indicates whether a URI points to the root (home page) of a site. */
+  /**
+   * Indicates whether a URI points to the root (home page) of a site, which
+   * never identifies a single document.
+   *
+   * @param uri address to check
+   * @return true for an empty or "/" path without query
+   */
   private def isSiteRoot(uri: URI): Boolean =
     val path: String = Option(uri.getPath).getOrElse("")
     (path.isEmpty || path == "/") && Option(uri.getQuery).forall(_.isEmpty)
 
-  /** Extracts the final address, identifiers and visible text of a downloaded body. */
+  /**
+   * Builds the page of a downloaded body. Metadata and text are read only
+   * from HTML (by Content-Type, or by "<html" in the first 512 bytes when
+   * there is none).
+   *
+   * @param finalUri address reached after redirects
+   * @param contentType Content-Type header, or an empty string
+   * @param body body, at most {@code MaxBodyBytes}
+   * @return page with body hash, normalized address, identifiers and shingles
+   */
   private def toPage(finalUri: URI, contentType: String, body: Array[Byte]): Page =
     val bodyHash: String = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(body))
     val finalIdentifiers: Identifiers = urlIdentifiers(finalUri.toString)
-    val isHtml: Boolean = contentType.toLowerCase.contains("html") ||
-      (contentType.isEmpty && new String(body.take(512), StandardCharsets.ISO_8859_1).toLowerCase.contains("<html"))
+    val isHtml: Boolean = contentType.toLowerCase(java.util.Locale.ROOT).contains("html") ||
+      (contentType.isEmpty && new String(body.take(512), StandardCharsets.ISO_8859_1).toLowerCase(java.util.Locale.ROOT).contains("<html"))
 
     if !isHtml then Page(finalUri, normalizeUrl(finalUri), finalIdentifiers, Set.empty, bodyHash)
     else
@@ -366,7 +506,14 @@ object UrlIdentity:
       Page(finalUri, normalizeUrl(finalUri), finalIdentifiers ++ metadataIdentifiers(html, finalUri),
            shingles(visibleText(html)), bodyHash)
 
-  /** Charset from the Content-Type header or the page meta tags; UTF-8 by default. */
+  /**
+   * Chooses the charset of an HTML body.
+   *
+   * @param contentType Content-Type header
+   * @param body body; its first 4 KB are searched for a meta charset
+   * @return charset of the header, else of the page, else UTF-8 (unknown
+   *         names are ignored)
+   */
   private def charset(contentType: String, body: Array[Byte]): Charset =
     val head: String = new String(body.take(4096), StandardCharsets.ISO_8859_1)
     CharsetRegex.findFirstMatchIn(contentType).orElse(CharsetRegex.findFirstMatchIn(head))
@@ -376,17 +523,23 @@ object UrlIdentity:
   /**
    * Layer 3: reads the DOI and the canonical address published in the page.
    * A canonical address pointing to the root of a site is ignored.
+   *
+   * @param html page source
+   * @param baseUri final address, used to resolve a relative canonical link
+   * @return "doi" from the DOI meta tags, and "canonical" (from
+   *         {@code <link rel="canonical">}, else {@code og:url}) together
+   *         with the identifiers written in it
    */
   private[dd] def metadataIdentifiers(html: String, baseUri: URI): Identifiers =
     val metas: Seq[Map[String, String]] = MetaTagRegex.findAllIn(html).map(attributes).toSeq
     val links: Seq[Map[String, String]] = LinkTagRegex.findAllIn(html).map(attributes).toSeq
 
     val doi: Option[String] = metas.iterator
-      .filter(meta => meta.get("name").orElse(meta.get("property")).exists(name => DoiMetaNames.contains(name.toLowerCase)))
+      .filter(meta => meta.get("name").orElse(meta.get("property")).exists(name => DoiMetaNames.contains(name.toLowerCase(java.util.Locale.ROOT))))
       .flatMap(meta => meta.get("content").flatMap(extractDoi))
       .nextOption()
     val canonicalLink: Option[String] = links
-      .find(_.get("rel").exists(_.toLowerCase.split("\\s+").contains("canonical")))
+      .find(_.get("rel").exists(_.toLowerCase(java.util.Locale.ROOT).split("\\s+").contains("canonical")))
       .flatMap(_.get("href"))
     val ogUrl: Option[String] = metas
       .find(_.get("property").exists(_.equalsIgnoreCase("og:url")))
@@ -399,21 +552,38 @@ object UrlIdentity:
       canonical.map(uri => "canonical" -> normalizeUrl(uri)) ++
       doi.map("doi" -> _)
 
-  /** Attributes of a tag, with lower-case names and unescaped values. */
+  /**
+   * Parses the attributes of a tag (quoted or unquoted values).
+   *
+   * @param tag tag source, such as {@code <meta name="x" content="y">}
+   * @return values (HTML entities unescaped) by lower-case attribute name
+   */
   private def attributes(tag: String): Map[String, String] =
     AttributeRegex.findAllMatchIn(tag)
-      .map(found => found.group(1).toLowerCase ->
+      .map(found => found.group(1).toLowerCase(java.util.Locale.ROOT) ->
         unescape(Option(found.group(2)).orElse(Option(found.group(3))).getOrElse(found.group(4))))
       .toMap
 
-  /** Layer 4: visible text of a page, without scripts, styles, comments and tags. */
+  /**
+   * Layer 4: visible text of a page, without scripts, styles, noscript,
+   * templates, comments and tags.
+   *
+   * @param html page source
+   * @return text with entities unescaped; removed parts become spaces
+   */
   private[dd] def visibleText(html: String): String =
     unescape(TagRegex.replaceAllIn(InvisibleRegex.replaceAllIn(html, " "), " "))
 
-  /** Hashes of the word 3-shingles of a text, ignoring case, accents and punctuation. */
+  /**
+   * Hashes of the word 3-shingles of a text, ignoring case, accents and
+   * punctuation.
+   *
+   * @param text visible text
+   * @return hash codes of every run of three consecutive words (a text with
+   *         fewer words gives one shingle); empty for a text without words
+   */
   private[dd] def shingles(text: String): Set[Int] =
-    val words: Seq[String] = Normalizer.normalize(text.toLowerCase, Normalizer.Form.NFD)
-      .replaceAll("\\p{M}", "")
+    val words: Seq[String] = Tools.foldText(text)
       .split("[^\\p{L}\\p{N}]+")
       .toSeq
       .filter(_.nonEmpty)
@@ -421,10 +591,23 @@ object UrlIdentity:
     if words.isEmpty then Set.empty
     else words.sliding(3).map(_.mkString(" ").hashCode).toSet
 
+  /**
+   * Jaccard similarity of two non-empty shingle sets.
+   *
+   * @param left shingles of the first page
+   * @param right shingles of the second page
+   * @return size of the intersection over size of the union
+   */
   private def jaccard(left: Set[Int], right: Set[Int]): Double =
     left.intersect(right).size.toDouble / left.union(right).size
 
-  /** Unescapes numeric and the most common named HTML entities. */
+  /**
+   * Unescapes numeric (decimal and hexadecimal) HTML entities and amp, lt,
+   * gt, quot, apos and nbsp; other entities are kept.
+   *
+   * @param text HTML text
+   * @return text with the entities replaced
+   */
   private def unescape(text: String): String =
     EntityRegex.replaceAllIn(text, found =>
       val entity: String = found.group(1)

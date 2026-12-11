@@ -1,5 +1,8 @@
 package dd.configurators
 
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+
 import dd.NGAnalyzer
 import dd.configurators.ConfMain.{SelfCheckCsvSourceConfig, SelfCheckMysqlSourceConfig}
 import dd.interfaces.{CompResult, DocsProducer, Document, SimilarityStatus}
@@ -7,9 +10,11 @@ import dd.tools.Tools
 import org.apache.lucene.index.DirectoryReader
 import org.apache.lucene.store.FSDirectory
 
-import java.nio.charset.StandardCharsets
-import java.nio.file.Files
-
+/**
+ * Tests ConfMain parsing of every configuration flavour (finder, comparators,
+ * reporters, producers, self-check options and credentials) using temporary
+ * indexes and files; no database connection is opened.
+ */
 class ConfMainSuite extends munit.FunSuite:
   test("parseConfig builds finder, comparators, and reporters from json file"):
     val indexDir = Files.createTempDirectory("dedup2-confmain-index")
@@ -131,6 +136,11 @@ class ConfMainSuite extends munit.FunSuite:
     assertEquals(result.similarity, 1.0)
 
   test("parseSimilarityConfig reads followRedirects of the URLs comparator"):
+    /**
+     * Builds a similarity configuration with one URLs comparator.
+     * @param options JSON text appended to the comparator block, starting with a comma
+     * @return configuration JSON
+     */
     def config(options: String): String =
       s"""{
         |  "finder": { "lucene": { "searchField": "title", "minSimilarity": 0.8 } },
@@ -571,5 +581,29 @@ class ConfMainSuite extends munit.FunSuite:
     val missingFile = ConfMain.readCredentials(credentialsFile.resolveSibling("does-not-exist.txt"), "fiadmin")
     assert(missingFile.failed.get.getMessage.startsWith("Credentials file not found"))
 
+  test("MySQL producer: title is repetitive by default, with //@// when no separator is given"):
+    /**
+     * Parses a minimal MySQL producer configuration.
+     * @param extra JSON text appended to the object, starting with a comma
+     * @return parsed configuration
+     */
+    def config(extra: String) = ConfMain.parseMysqlProducerConfig(play.api.libs.json.Json.parse(
+      s"""{"host": "h", "dbnm": "d", "user": "u", "pswd": "p", "sqlfs": ["a.sql"] $extra}""")
+      .as[play.api.libs.json.JsObject])
+
+    assertEquals(config(""", "repetitiveFields": ["title"]""").repetitiveSep, Some("//@//"))
+    assertEquals(config(""", "repetitiveFields": ["title"], "repetitiveSep": "|"""").repetitiveSep, Some("|"))
+    // Without repetitiveFields the title is split, as in SQL2Lucene.
+    assertEquals(config("").repetitiveFields, Some(Set("title")))
+    assertEquals(config("").repetitiveSep, Some("//@//"))
+    assertEquals(config(""", "repetitiveField": "title, author"""").repetitiveFields, Some(Set("title", "author")))
+    // An empty list disables the split.
+    assertEquals(config(""", "repetitiveFields": []""").repetitiveFields, Some(Set.empty[String]))
+
+  /**
+   * Escapes backslashes so a path can be embedded in a JSON string.
+   * @param path file path
+   * @return escaped path
+   */
   private def escape(path: String): String =
     path.replace("\\", "\\\\")

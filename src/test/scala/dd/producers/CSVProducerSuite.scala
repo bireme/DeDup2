@@ -1,8 +1,13 @@
 package dd.producers
 
 import java.nio.file.Files
+
 import scala.jdk.CollectionConverters.SeqHasAsJava
 
+/**
+ * Tests CSVProducer: malformed rows are skipped, quoted fields with
+ * separators are read, and the pipe is the default separator.
+ */
 class CSVProducerSuite extends munit.FunSuite:
   test("CSVProducer loads valid rows and skips malformed ones"):
     val csvFile = Files.createTempFile("dedup2-csv-producer", ".csv")

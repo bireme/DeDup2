@@ -1,17 +1,18 @@
 package dd
 
+import java.io.File
+import java.nio.file.Files
+
+import scala.collection.mutable
+import scala.io.{Codec, Source}
+import scala.util.{Failure, Success, Try, Using}
+
 import dd.configurators.ConfMain
 import dd.configurators.ConfMain.{ConfiguredReporter, SelfCheckCsvSourceConfig, SelfCheckDuplicatedConfig, SelfCheckMysqlSourceConfig, SimilarDocsConfig}
 import dd.finders.LuceneDocsFinder
 import dd.interfaces.{CompResult, DocsProducer, Document, Reporter}
 import dd.producers.CSVProducer
 import dd.tools.{CSV2Lucene, SQL2CSV}
-
-import java.io.File
-import java.nio.file.Files
-import scala.collection.mutable
-import scala.io.{Codec, Source}
-import scala.util.{Failure, Success, Try, Using}
 
 /**
  * End-to-end self-check workflow for duplicate documents.
@@ -22,6 +23,7 @@ import scala.util.{Failure, Success, Try, Using}
  * index while skipping self-pairs.
  */
 object SelfCheckDuplicated:
+  /** Usage text, returned as the error message of invalid arguments. */
   private val usageMessage: String =
     """Check duplicated documents from a SQL result set using a temporary CSV/Lucene flow.
       |
@@ -42,10 +44,11 @@ object SelfCheckDuplicated:
       |     (one character, default '|'). producer/csv uses its own fieldSeparator.""".stripMargin
 
   /**
-   * Entry point used when the self-check workflow is executed from the command line.
+   * Command-line entry point; prints the error and exits with status 1 when
+   * the workflow fails.
    *
-   * @param args command-line arguments received by the application
-   * @return no value; this method exits the process when the workflow fails
+   * @param args a single argument: the configuration file path, optionally
+   *             given as {@code -confFile=path}
    */
   def main(args: Array[String]): Unit =
     run(args) match
@@ -60,9 +63,11 @@ object SelfCheckDuplicated:
    * The workflow loads the shared JSON configuration, prepares a CSV source,
    * creates a temporary Lucene index, and processes each source document against
    * the generated index while skipping comparisons between the same document.
+   * An error on one document is printed and that document skipped.
    *
    * @param args command-line arguments containing the configuration file path
-   * @return successful result when the complete workflow finishes
+   * @return failure of the arguments, configuration, CSV export, indexing or
+   *         closing the pipeline
    */
   def run(args: Array[String]): Try[Unit] =
     for
@@ -97,8 +102,8 @@ object SelfCheckDuplicated:
   /**
    * Parses the configuration file argument accepted by the command line entry point.
    *
-   * @param args command-line arguments received by the application
-   * @return configuration file when exactly one supported argument is present
+   * @param args command-line arguments: a plain path or {@code -confFile=path}
+   * @return configuration file, or a failure carrying the usage text
    */
   private def parseConfigFile(args: Array[String]): Try[File] =
     args.toSeq match
@@ -113,7 +118,8 @@ object SelfCheckDuplicated:
    * Resolves the CSV output file used for MySQL-backed self-checks.
    *
    * @param config parsed self-check configuration
-   * @return configured CSV output path or a generated temporary file path
+   * @return configured CSV output path, or a new temporary file
+   *         ("SelfCheckDuplicated-*.csv", not deleted afterwards)
    */
   private def outputCsvFile(config: SelfCheckDuplicatedConfig): Try[String] =
     Try(config.outCsvFile.getOrElse(Files.createTempFile("SelfCheckDuplicated-", ".csv").toFile.getAbsolutePath))
@@ -122,7 +128,8 @@ object SelfCheckDuplicated:
    * Resolves the Lucene index path used by the self-check workflow.
    *
    * @param config parsed self-check configuration
-   * @return configured Lucene index path or a generated temporary directory path
+   * @return configured Lucene index path, or a new temporary directory
+   *         ("CSV2Lucene-*", not deleted afterwards)
    */
   private def outputIndex(config: SelfCheckDuplicatedConfig): Try[String] =
     Try(config.index.getOrElse(Files.createTempDirectory("CSV2Lucene-").toFile.getAbsolutePath))
@@ -135,7 +142,8 @@ object SelfCheckDuplicated:
    * configuration.
    *
    * @param config parsed self-check configuration
-   * @return prepared CSV source metadata
+   * @return prepared CSV source metadata, or a failure when the export fails
+   *         or the schema lacks "dbase" or "id"
    */
   private def prepareSource(config: SelfCheckDuplicatedConfig): Try[PreparedCsvSource] =
     config.source match
@@ -172,7 +180,8 @@ object SelfCheckDuplicated:
    * @param csvFile CSV file whose header should be inspected
    * @param encoding character encoding used to read the CSV file
    * @param fieldSeparator CSV field separator
-   * @return schema mapping CSV positions to field names
+   * @return trimmed header names by 0-based position, or a failure for an
+   *         empty file, an empty header name or an unclosed quote
    */
   private def schemaFromCsvHeader(csvFile: String,
                                   encoding: String,
@@ -199,7 +208,8 @@ object SelfCheckDuplicated:
    *
    * @param line CSV line to parse
    * @param fieldSeparator CSV field separator
-   * @return parsed field values from the line
+   * @return field values with quotes removed and doubled quotes unescaped,
+   *         or a failure for an unclosed quote
    */
   private[dd] def parseCsvLine(line: String, fieldSeparator: Char): Try[Seq[String]] =
     Try:
@@ -231,7 +241,7 @@ object SelfCheckDuplicated:
    * @param config parsed self-check configuration
    * @param source prepared CSV source to index
    * @param index Lucene index path to create
-   * @return argument array accepted by CSV2Lucene.run
+   * @return CSV2Lucene options that index the finder's search field
    */
   private def csv2LuceneArgs(config: SelfCheckDuplicatedConfig,
                              source: PreparedCsvSource,
@@ -250,7 +260,7 @@ object SelfCheckDuplicated:
    * Serializes a positional schema into the inline schema format accepted by CSV2Lucene.
    *
    * @param schema schema mapping CSV positions to field names
-   * @return inline schema argument text
+   * @return "<pos>=<field>" entries joined by commas, in position order
    */
   private def schemaArgument(schema: Map[Int, String]): String =
     schema.toSeq.sortBy(_._1).map:
@@ -272,7 +282,11 @@ object SelfCheckDuplicated:
     new SimilarDocs(
       SimilarDocsConfig(
         producer = new DocsProducer:
-          /** Returns no source documents because self-check reads the index. */
+          /**
+           * Returns no documents: the CSV source is passed directly to
+           * {@link SimilarDocs.processDocuments}.
+           * @return an empty iterator
+           */
           override def getDocuments: Iterator[Document] = Iterator.empty,
         finder = LuceneDocsFinder(index, config.searchField, config.minSimilarity),
         comparators = config.comparators,
@@ -291,7 +305,8 @@ object SelfCheckDuplicated:
    *
    * @param similarDocs SimilarDocs instance whose resources must be closed
    * @param operation operation to execute before closing resources
-   * @return result of the operation, preserving close failures when appropriate
+   * @return the operation failure (with a close failure suppressed), or the
+   *         close result when the operation succeeds
    */
   private def closeAfter(similarDocs: SimilarDocs)(operation: => Try[Unit]): Try[Unit] =
     val operationResult: Try[Unit] = Try(operation).flatten
@@ -319,8 +334,9 @@ object SelfCheckDuplicated:
                                        encoding: String)
 
   /**
-   * Reporter wrapper that suppresses comparisons where both documents have the
-   * same required identifiers.
+   * Reporter wrapper that suppresses comparisons of a document with itself
+   * (same "dbase" and "id") and the reverse of a pair already written (B-A
+   * after A-B), since every document is also a source.
    *
    * @param delegate reporter that receives non-self comparison results
    */
@@ -328,14 +344,15 @@ object SelfCheckDuplicated:
     private val writtenPairs: mutable.Set[String] = mutable.HashSet.empty[String]
 
     /**
-     * Skips the first comparison for a self-pair and writes subsequent
-     * comparisons with the same unordered pair of document IDs.
+     * Forwards the pair to the delegate unless it is a self-pair or its ids
+     * were already seen in either order. A pair counts as seen once checked,
+     * even when the delegate then skips it (for example by minTrue).
      *
-     * @param originalDoc source document used in the comparison
-     * @param currentDoc candidate document being evaluated
-     * @param otherFields additional field names to include in the output
-     * @param results comparison results produced for the document pair
-     * @return result of writing or skipping the comparison output
+     * @param originalDoc source document
+     * @param currentDoc candidate document
+     * @param otherFields extra fields written by the delegate
+     * @param results comparator results of the pair
+     * @return the delegate's result, or success when the pair is skipped
      */
     override def writeResults(originalDoc: Document,
                               currentDoc: Document,
@@ -347,7 +364,7 @@ object SelfCheckDuplicated:
     /**
      * Closes the wrapped reporter.
      *
-     * @return result of closing the wrapped reporter
+     * @return the delegate's close result
      */
     override def close(): Try[Unit] = delegate.close()
 
@@ -356,7 +373,8 @@ object SelfCheckDuplicated:
      *
      * @param originalDoc source document used in the comparison
      * @param currentDoc candidate document being evaluated
-     * @return true when both documents have matching database and id fields
+     * @return true when the first "dbase" and "id" values are present in the
+     *         source and equal in both documents
      */
     private def sameDocument(originalDoc: Document,
                              currentDoc: Document): Boolean =
@@ -372,7 +390,8 @@ object SelfCheckDuplicated:
      *
      * @param originalDoc source document used in the comparison
      * @param currentDoc candidate document being evaluated
-     * @return true when the ID pair was already stored; false when newly stored
+     * @return true when the ID pair was already stored; false when newly
+     *         stored or when a document has no "id"
      */
     private def alreadyWritten(originalDoc: Document,
                                currentDoc: Document): Boolean =

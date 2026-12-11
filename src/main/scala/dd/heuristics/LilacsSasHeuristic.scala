@@ -1,10 +1,10 @@
 package dd.heuristics
 
+import dd.interfaces.SimilarityStatus
+import dd.interfaces.SimilarityStatus.*
 import dd.interfaces.{CompResult, Document, Heuristics}
 import dd.tools.NoticeTag
 import dd.tools.Util.*
-import dd.interfaces.SimilarityStatus
-import dd.interfaces.SimilarityStatus.*
 
 /**
  * Identifies LILACS/Sas duplicate pairs. A similar DOI decides when the titles
@@ -72,7 +72,7 @@ class LilacsSasHeuristic extends Heuristics:
    * There is no minimum number of similar results: identical titles with every
    * other field empty are duplicated.
    *
-   * @param doc document associated with the comparison pair
+   * @param doc candidate document of the pair (not used by the rules)
    * @param results comparator results containing both compared field values
    *                and their similarity scores
    * @return {@code true} when the pair is classified as duplicated;
@@ -140,7 +140,7 @@ class LilacsSasHeuristic extends Heuristics:
     }
 
   /**
-   * Status of a field comparison.
+   * Looks up the status of a field in the status map of the pair.
    *
    * @param fieldName compared field
    * @param resultMap status of each compared field

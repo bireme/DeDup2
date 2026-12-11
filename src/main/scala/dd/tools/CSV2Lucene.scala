@@ -1,10 +1,10 @@
 package dd.tools
 
-import dd.NGAnalyzer
-import dd.producers.CSVProducer
-
 import scala.io.Source
 import scala.util.{Failure, Success, Try, Using}
+
+import dd.NGAnalyzer
+import dd.producers.CSVProducer
 
 /**
  * Command-line utility that converts CSV input into a Lucene index.
@@ -14,10 +14,7 @@ import scala.util.{Failure, Success, Try, Using}
  * Lucene index using the shared analyzer configuration.
  */
 object CSV2Lucene:
-  /**
-   * Prints the command usage information and exits.
-   * @return no value; this method terminates the application
-   */
+  /** Usage text, returned as the error message when a required parameter is missing. */
   private val usageMessage: String =
     """usage: CSV2Lucene <options>
       |options:
@@ -31,10 +28,10 @@ object CSV2Lucene:
       |	[--hasHeader] If present indicates the csv file has header.""".stripMargin
 
   /**
-   * Entry point used when the utility is executed from the command line.
+   * Command-line entry point; prints a success message or the error (the
+   * usage text when an option is missing). The exit status is always 0.
    *
-   * @param args command-line arguments received by the utility
-   * @return no value; this method delegates to the main workflow
+   * @param args options described in the usage text
    */
   def main(args: Array[String]): Unit =
     run(args) match
@@ -42,10 +39,12 @@ object CSV2Lucene:
       case Failure(exception) => Console.err.println(exception.getMessage)
 
   /**
-   * Executes the CSV-to-Lucene indexing workflow.
+   * Indexes a CSV file: reads the schema, checks that {@code fieldToIndex} is
+   * one of its fields and recreates the index with an {@link NGAnalyzer}.
    *
-   * @param args command-line arguments received by the utility
-   * @return result of the complete indexing operation
+   * @param args options described in the usage text
+   * @return failure for missing options, an invalid schema, a field to index
+   *         absent from the schema or an indexing error
    */
   def run(args: Array[String]): Try[Unit] =
     for
@@ -69,20 +68,21 @@ object CSV2Lucene:
     yield ()
 
   /**
-   * Parses command-line arguments into a name/value map.
+   * Parses {@code -name=value} and {@code --flag} arguments
+   * (see {@link Tools.parseCommandLineArgs}).
    *
-   * @param args command-line arguments received by the utility
-   * @return parsed parameter map
+   * @param args command-line arguments
+   * @return option names mapped to their values (empty for flags)
    */
   private def parseArgs(args: Array[String]): Try[Map[String, String]] =
     Tools.parseCommandLineArgs(args)
 
   /**
-   * Validates whether the required parameters are present.
+   * Checks that every required option was given.
    *
-   * @param parameters parsed command-line parameter map
-   * @param required parameter names that must be available
-   * @return result indicating whether the validation succeeded
+   * @param parameters parsed command-line options
+   * @param required option names that must be present
+   * @return failure carrying the usage text when an option is missing
    */
   private def requireParameters(parameters: Map[String, String],
                                 required: String*): Try[Unit] =
@@ -90,10 +90,9 @@ object CSV2Lucene:
     else Failure(IllegalArgumentException(usageMessage))
 
   /**
-   * Prints the resolved parameters to the standard output.
+   * Prints the options to standard output, one per line (values as given).
    *
-   * @param parameters parsed command-line parameter map
-   * @return no value; this method logs the effective parameters
+   * @param parameters parsed command-line options
    */
   private def logParameters(parameters: Map[String, String]): Unit =
     println("Parameters:")
@@ -101,10 +100,11 @@ object CSV2Lucene:
     println()
 
   /**
-   * Loads the schema definition from inline text or an external file.
+   * Loads the schema definition from inline text or, for "file=<path>", from
+   * that file.
    *
-   * @param schema raw schema argument received from the command line
-   * @return schema content ready to be parsed
+   * @param schema raw schema option
+   * @return schema text, or a failure when the file cannot be read
    */
   private def readSchema(schema: String): Try[String] =
     if schema.startsWith("file=") then
@@ -112,10 +112,11 @@ object CSV2Lucene:
     else Success(schema)
 
   /**
-   * Parses the schema content into a positional field mapping.
+   * Parses "<pos>=<fieldName>" entries separated by commas or line breaks.
    *
-   * @param schemaContent raw schema content to parse
-   * @return result containing the parsed schema map
+   * @param schemaContent schema text
+   * @return field name by 0-based CSV column, or a failure for an entry
+   *         without "=" or with a non-numeric position
    */
   private def parseSchema(schemaContent: String): Try[Map[Int, String]] =
     Try:

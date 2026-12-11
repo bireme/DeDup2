@@ -33,11 +33,14 @@ object StringSimilarity:
     def bigrams(value: String): Bigrams = Bigrams(value, distinctBigrams(value))
 
     /**
-     * Computes the similarity score for the provided values.
+     * Computes the Dice coefficient of the distinct character bigrams of two
+     * strings: {@code 2 * |common| / (|left| + |right|)}. When neither string
+     * has a bigram (length below 2), returns 1.0 if they are equal and 0.0
+     * otherwise. Prefer {@link bigrams} to compare one string many times.
      *
-     * @param left first value used in the similarity computation
-     * @param right second value used in the similarity computation
-     * @return similarity score for the provided values
+     * @param left first string
+     * @param right second string
+     * @return similarity between 0.0 and 1.0
      */
     def score(left: String, right: String): Double =
       score(bigrams(left), bigrams(right))
@@ -105,7 +108,7 @@ object StringSimilarity:
         else rightIndex += 1
       common
 
-  /** Computes edit distance and normalized similarity using Levenshtein's algorithm. */
+  /** Edit distance and normalized similarity using Levenshtein's algorithm. */
   object Levenshtein:
     /**
      * Computes the minimum number of insertions, deletions, and substitutions
@@ -150,7 +153,8 @@ object StringSimilarity:
       previous(innerLength)
 
     /**
-     * Computes normalized Levenshtein similarity.
+     * Computes normalized Levenshtein similarity:
+     * {@code 1 - distance / max(length)}; two empty strings are equal.
      *
      * @param left first string
      * @param right second string
@@ -164,11 +168,13 @@ object StringSimilarity:
   /** Computes Jaccard similarity over the distinct whitespace-separated words. */
   object Jaccard:
     /**
-     * Computes word-based Jaccard similarity.
+     * Computes word-based Jaccard similarity. Words are split on whitespace
+     * only, so callers normalize punctuation beforehand; two texts without
+     * words are equal (1.0).
      *
      * @param left first string
      * @param right second string
-     * @return intersection-over-union of the word sets
+     * @return intersection-over-union of the word sets, from 0.0 to 1.0
      */
     def score(left: String, right: String): Double =
       val leftWords: Set[String] = words(left)

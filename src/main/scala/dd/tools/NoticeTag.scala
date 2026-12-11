@@ -1,6 +1,5 @@
 package dd.tools
 
-import java.text.Normalizer
 import scala.util.matching.Regex
 
 /**
@@ -46,8 +45,6 @@ object NoticeTag:
   /** Short prefix before the first colon. */
   private val Prefix: Regex = """^\s*([^:\[\]()]+):""".r
 
-  private val Diacritics: Regex = """\p{InCombiningDiacriticalMarks}+""".r
-
   /**
    * Checks whether a title has a retraction or erratum tag.
    *
@@ -62,6 +59,11 @@ object NoticeTag:
     enclosed.exists(segment => Keywords.findFirstIn(segment).nonEmpty) ||
       prefix.exists(segment => PrefixKeywords.findFirstIn(segment).nonEmpty)
 
-  /** Lower-case text without accents. */
+  /**
+   * Folds a title for keyword matching (see {@link Tools.foldText}).
+   *
+   * @param text title
+   * @return lower-case text without accents
+   */
   private def normalize(text: String): String =
-    Diacritics.replaceAllIn(Normalizer.normalize(text.toLowerCase, Normalizer.Form.NFD), "")
+    Tools.foldText(text)

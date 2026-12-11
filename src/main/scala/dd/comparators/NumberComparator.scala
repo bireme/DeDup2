@@ -1,12 +1,19 @@
 package dd.comparators
 
-import dd.interfaces.{CompResult, Comparator, Document, SimilarityStatus}
-import dd.tools.Tools
-
 import scala.util.Try
 import scala.util.matching.Regex
 
-/** Compares integer values extracted from fields, including canonical Roman numerals. */
+import dd.interfaces.{CompResult, Comparator, Document, SimilarityStatus}
+import dd.tools.Tools
+
+/**
+ * Compares integer values extracted from a field, including canonical Roman
+ * numerals, so that "vol. 12" and "12", or "IV" and "4", are equal.
+ *
+ * @param fieldName document field compared; only its first value is used
+ * @param regex regular expression that locates the number; its first capture
+ *              group, when present, is the number
+ */
 class NumberComparator(fieldName: String,
                        regex: String = "\\d+") extends Comparator:
   require(fieldName.trim.nonEmpty, "fieldName must not be empty")
@@ -49,7 +56,12 @@ class NumberComparator(fieldName: String,
       isSimilar = status
     )
 
-  /** Returns the first value of the configured field, or an empty string if absent. */
+  /**
+   * Returns the first value of the configured field.
+   *
+   * @param document document to read
+   * @return first value, or an empty string when the field is absent or null
+   */
   private def fieldValue(document: Document): String =
     document.fields
       .collectFirst {
@@ -57,7 +69,14 @@ class NumberComparator(fieldName: String,
       }
       .getOrElse("")
 
-  /** Extracts an integer from the field or parses the entire field as Roman numerals. */
+  /**
+   * Extracts the number of a field value: the first regex match (or its first
+   * group) as an integer; when there is no match, or the group is empty, the
+   * whole value is read as a Roman numeral.
+   *
+   * @param value field value
+   * @return the number, or None when neither form yields a valid integer
+   */
   private def extractNumber(value: String): Option[Int] =
     numberPattern.findFirstMatchIn(value) match
       case Some(matched) =>
