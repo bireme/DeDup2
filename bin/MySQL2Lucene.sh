@@ -5,6 +5,10 @@ if [ -z "$JAVA_HOME_25" ]; then
 fi
 export JAVA_HOME=$JAVA_HOME_25
 
+export SBT_HOME=/home/users/operacao/.local/share/coursier/bin/
+
+export PATH=$JAVA_HOME/bin:$SBT_HOME:$PATH
+
 export PATH=$JAVA_HOME/bin:$PATH
 
 if [ "$#" -lt "5" ]
@@ -33,8 +37,6 @@ if [ "$#" -lt "5" ]
     echo '	[-splitDocumentField=<name>] JSON-array field whose occurrences are emitted as separate Lucene documents.'
     echo '	[-sqlEncoding=<str>]    SQL file character encoding. Default is "utf-8"'
     echo '	[-repetitiveField=<name>[,<name>,...,<name>]] Fields split into multiple documents when repetitiveSep is found.'
-    echo '	                        Default is "title". Only plain-text columns are split: columns mapped'
-    echo '	                        in -jsonFieldFile are expanded by their JSON rules (see -splitDocumentField).'
     echo '	[-repetitiveSep=<str>]  Separator used by repetitiveField. Default is "//@//".'
 
     exit 1

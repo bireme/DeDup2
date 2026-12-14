@@ -4,14 +4,14 @@ version := "1.15.1"
 
 scalaVersion := "3.10.1"
 
-val luceneVersion = "10.5.2"
+val luceneVersion = "10.6.1"
 val commonsCVSVersion = "1.14.1"
 val playJsonVersion = "3.1.0-M10"
 val mysqlConnectorJVersion = "26.10.0"
-val mongoVersion = "5.11.1"
+val mongoVersion = "5.17.0"
 val munitVersion = "1.3.6"
-val oxVersion = "1.1.0"
-val jettyVersion = "12.1.14"
+val oxVersion = "1.1.3"
+val jettyVersion = "12.1.16"
 
 libraryDependencies ++= Seq(
   "org.apache.lucene" % "lucene-analysis-common" % luceneVersion,

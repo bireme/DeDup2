@@ -5,7 +5,11 @@ if [ -z "$JAVA_HOME_25" ]; then
 fi
 export JAVA_HOME=$JAVA_HOME_25
 
-export PATH=$JAVA_HOME/bin:$PATH
+export SBT_HOME=/home/users/operacao/.local/share/coursier/bin/
+
+export PATH=$JAVA_HOME/bin:$SBT_HOME:$PATH
+
+
 
 if [ "$#" -ne "1" ]
   then

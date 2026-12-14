@@ -82,17 +82,21 @@
   <a class="l2" href="#7-3-geracao-de-csv-e-de-indices-a-partir-do-mysql">7.3 Geração de CSV e de índices a partir do MySQL</a>
   <a class="l2" href="#7-4-csv2lucene-cria-um-indice-a-partir-de-um-csv">7.4 CSV2Lucene – cria um índice a partir de um CSV</a>
   <a class="l2" href="#7-5-ferramentas-auxiliares">7.5 Ferramentas auxiliares</a>
-  <a class="l1" href="#8-servico-web-api">8. Serviço web (API)</a>
-  <a class="l2" href="#8-1-iniciar-e-parar">8.1 Iniciar e parar</a>
-  <a class="l2" href="#8-2-resumo-das-funcoes">8.2 Resumo das funções</a>
-  <a class="l2" href="#8-3-consultar-schemas-e-indices">8.3 Consultar schemas e índices</a>
-  <a class="l2" href="#8-4-procurar-duplicados-get-get-duplicates-e-post-duplicates">8.4 Procurar duplicados (GET /get/duplicates e POST /duplicates)</a>
-  <a class="l2" href="#8-5-incluir-um-registro-post-put">8.5 Incluir um registro (POST /put)</a>
-  <a class="l2" href="#8-6-apagar-um-registro-get-delete">8.6 Apagar um registro (GET /delete)</a>
-  <a class="l2" href="#8-7-otimizar-um-indice-get-optimize">8.7 Otimizar um índice (GET /optimize)</a>
-  <a class="l1" href="#9-pagina-web-de-documentacao">9. Página web de documentação</a>
-  <a class="l1" href="#10-para-quem-usava-o-dedup-antigo">10. Para quem usava o DeDup antigo</a>
-  <a class="l1" href="#11-duvidas-e-problemas-comuns">11. Dúvidas e problemas comuns</a>
+  <a class="l1" href="#8-auto-verificacao-de-uma-nova-fonte-de-dados-passo-a-passo">8. Auto verificação de uma nova fonte de dados (passo a passo)</a>
+  <a class="l2" href="#8-1-primeiro-escolha-o-caso">8.1 Primeiro, escolha o caso</a>
+  <a class="l2" href="#8-2-fonte-nova-com-configuracao-propria">8.2 Fonte nova com configuração própria</a>
+  <a class="l2" href="#8-3-fonte-nova-aproveitando-uma-configuracao-existente">8.3 Fonte nova aproveitando uma configuração existente</a>
+  <a class="l1" href="#9-servico-web-api">9. Serviço web (API)</a>
+  <a class="l2" href="#9-1-iniciar-e-parar">9.1 Iniciar e parar</a>
+  <a class="l2" href="#9-2-resumo-das-funcoes">9.2 Resumo das funções</a>
+  <a class="l2" href="#9-3-consultar-schemas-e-indices">9.3 Consultar schemas e índices</a>
+  <a class="l2" href="#9-4-procurar-duplicados-get-get-duplicates-e-post-duplicates">9.4 Procurar duplicados (GET /get/duplicates e POST /duplicates)</a>
+  <a class="l2" href="#9-5-incluir-um-registro-post-put">9.5 Incluir um registro (POST /put)</a>
+  <a class="l2" href="#9-6-apagar-um-registro-get-delete">9.6 Apagar um registro (GET /delete)</a>
+  <a class="l2" href="#9-7-otimizar-um-indice-get-optimize">9.7 Otimizar um índice (GET /optimize)</a>
+  <a class="l1" href="#10-pagina-web-de-documentacao">10. Página web de documentação</a>
+  <a class="l1" href="#11-para-quem-usava-o-dedup-antigo">11. Para quem usava o DeDup antigo</a>
+  <a class="l1" href="#12-duvidas-e-problemas-comuns">12. Dúvidas e problemas comuns</a>
 </nav>
 
 <main>
@@ -403,9 +407,159 @@ fiadmin.pswd=&lt;senha&gt;</code></pre>
 <tr><td><code>dd.tools.SQL2Json</code></td><td>Igual ao MySQL2CSV, mas grava um arquivo JSON.</td></tr>
 </table>
 <p>As ferramentas sem script são executadas na pasta do projeto com <code>sbt "runMain &lt;ferramenta&gt; &lt;opções&gt;"</code>. Chamadas sem opções mostram a ajuda.</p>
-<h2 id="8-servico-web-api">8. Serviço web (API)</h2>
+<h2 id="8-auto-verificacao-de-uma-nova-fonte-de-dados-passo-a-passo">8. Auto verificação de uma nova fonte de dados (passo a passo)</h2>
+<p>Este capítulo mostra tudo o que é preciso preparar para procurar registros duplicados dentro de uma fonte de dados nova: uma base do FI-Admin que ainda não é verificada, um novo recorte de uma base existente ou um arquivo CSV recebido de fora. O programa usado é o SelfCheckDuplicated (seção 7.1), e cada item do arquivo de configuração está explicado no capítulo 6.</p>
+<h3 id="8-1-primeiro-escolha-o-caso">8.1 Primeiro, escolha o caso</h3>
+<table>
+<tr><th>Situação</th><th>O que fazer</th></tr>
+<tr><td>A fonte nova tem os mesmos campos e o mesmo tipo de registro de uma base que já é verificada (por exemplo, outro recorte de artigos de revista da LILACS).</td><td>Aproveitar uma configuração existente (seção 8.3). Só mudam a origem dos registros e os nomes dos arquivos de saída.</td></tr>
+<tr><td>A fonte tem campos diferentes, outro tipo de registro ou precisa de outra regra de decisão.</td><td>Criar uma configuração própria (seção 8.2).</td></tr>
+</table>
+<h3 id="8-2-fonte-nova-com-configuracao-propria">8.2 Fonte nova com configuração própria</h3>
+<p>Nos exemplos abaixo, a fonte nova se chama <code>NOVA_FONTE</code>. Troque esse nome pelo nome real da fonte em todos os arquivos.</p>
+<h4 id="passo-1-preparar-o-ambiente">Passo 1 – Preparar o ambiente</h4>
+<ol>
+<li>Java 25 e sbt instalados, com o projeto em <code>/home/javaapps/sbt-projects/DeDup2</code>. Os scripts usam o Java indicado na variável <code>JAVA_HOME_25</code>. Rode <code>sbt compile</code> na pasta do projeto uma vez para conferir: no primeiro uso ele baixa as bibliotecas.</li>
+<li>Acesso de rede ao MySQL da fonte (no FI-Admin, <code>osmio11.bireme.br</code>, porta 6612) e, se for usar o relatório <code>mongoDB</code>, ao servidor MongoDB indicado nele.</li>
+<li>Memória: o <code>bin/SelfCheckDuplicated.sh</code> reserva até 8 GB para o Java (<code>-Xmx8G</code>). Bases grandes precisam disso.</li>
+<li>Espaço em disco para o CSV e o índice da fonte. Para ter uma ideia, o CSV da LILACS_Sas tem cerca de 850 MB.</li>
+<li>A pasta onde o CSV será gravado (normalmente <code>csv</code>) precisa existir. A pasta dos relatórios é criada automaticamente.</li>
+</ol>
+<h4 id="passo-2-credenciais-do-banco">Passo 2 – Credenciais do banco</h4>
+<p>Se a fonte está no FI-Admin, use o perfil que já existe: <code>"credentials": "fiadmin"</code>. Se estiver em outro banco MySQL, acrescente um perfil novo no arquivo <code>conf/credenciais.txt</code> (capítulo 5) e use o nome dele na configuração:</p>
+<pre><code>novafonte.user=&lt;usuário&gt;
+novafonte.pswd=&lt;senha&gt;</code></pre>
+<div class="note">Nunca coloque usuário e senha no arquivo .cfg, no SQL ou no script, e não envie o arquivo de credenciais por e-mail nem o coloque no git.</div>
+<h4 id="passo-3-consulta-sql">Passo 3 – Consulta SQL</h4>
+<p>Crie o arquivo <code>sqls/NOVA_FONTE.sql</code>, que deve devolver uma linha por registro. Regras:</p>
+<ol>
+<li>As colunas <code>dbase</code> (nome da fonte, um texto fixo) e <code>id</code> (identificador único do registro) são obrigatórias: elas identificam os registros nos relatórios.</li>
+<li>Inclua a coluna do campo de busca, normalmente <code>title</code>.</li>
+<li>Inclua uma coluna para cada campo que será comparado, com o nome que a configuração vai usar. Use <code>AS</code> para renomear. Se for usar uma heurística que já existe, os nomes precisam ser os que ela espera (por exemplo, a <code>LilacsSasHeuristic</code> usa <code>title_serial</code>, <code>volume_serial</code>, <code>issue_number</code>, <code>author</code>, <code>initial_page</code>, <code>electronic_address</code> e <code>doi_number</code>).</li>
+<li>Colunas que só ajudam a analisar o resultado, como o link para o FI-Admin, também podem entrar. Elas aparecem no relatório pelo item <code>otherFields</code>.</li>
+<li>Se os títulos em outro idioma vêm de uma segunda consulta (como <code>sqls/LILACS_Sas_ingles.sql</code>), crie as duas e liste ambas em <code>sqlfs</code>.</li>
+<li>Teste a consulta antes num cliente MySQL, com <code>LIMIT 10</code> no final.</li>
+</ol>
+<p>Exemplo (os nomes de tabela e de coluna são apenas ilustrativos):</p>
+<pre><code>SELECT 'NOVA_FONTE' AS dbase,
+       r.`id` AS id,
+       r.`title`,
+       r.`title_serial`,
+       r.`volume_serial`,
+       r.`issue_number`,
+       r.`individual_author` AS author,
+       r.`pages`
+FROM `tabela_da_fonte` AS r
+WHERE r.`status` IN (0, 1);</code></pre>
+<h4 id="passo-4-campos-guardados-em-json">Passo 4 – Campos guardados em JSON</h4>
+<p>O FI-Admin guarda alguns campos em JSON (por exemplo, <code>title</code>, <code>author</code>, <code>pages</code> e <code>electronic_address</code>). O arquivo <code>conf/jsonFields.txt</code> diz como extrair cada um, no formato <code>coluna=campoJson</code> ou <code>coluna=campoJson-&gt;novoNome</code>. É por ele que a coluna <code>pages</code> vira o campo <code>initial_page</code>:</p>
+<pre><code>pages=_e-&gt;initial_page
+pages=_f-&gt;initial_page</code></pre>
+<div class="note">O conf/jsonFields.txt é usado por todas as bases. Antes de acrescentar ou mudar uma linha, confira se a mudança não altera as outras fontes que têm uma coluna com o mesmo nome.</div>
+<h4 id="passo-5-arquivo-de-configuracao">Passo 5 – Arquivo de configuração</h4>
+<p>Crie <code>conf/self/NOVA_FONTE_self.cfg</code>. Arquivos na pasta <code>conf/self</code> não aparecem na API, que é o certo para uma verificação interna. Um bom ponto de partida:</p>
+<pre><code>{
+ "producer": {
+   "mysql": {
+     "host": "osmio11.bireme.br", "port": 6612, "dbnm": "fi_admin",
+     "credentials": "fiadmin",
+     "sqlfs": ["sqls/NOVA_FONTE.sql"],
+     "splitDocumentField": "title",
+     "jsonFieldFile": "conf/jsonFields.txt"
+   }
+ },
+ "selfCheckDuplicated": {
+   "outCsvFile": "csv/NOVA_FONTE.csv",
+   "index": "indexes/NOVA_FONTE",
+   "encoding": "utf-8"
+ },
+ "finder": {
+   "lucene": { "index": "indexes/NOVA_FONTE", "searchField": "title", "minSimilarity": 0.85 }
+ },
+ "comparators": [
+   { "levenshteinJaccard": { "fieldName": "title_serial", "normalize": true, "minSimilarity": 0.5 } },
+   { "number": { "fieldName": "volume_serial" } },
+   { "number": { "fieldName": "issue_number" } },
+   { "authors": { "fieldName": "author" } },
+   { "regex": { "fieldName": "initial_page", "normalize": true,
+                "regex": "e?0*(\\d+)", "compString": "$1" } }
+ ],
+ "reporters": [
+   { "pipe": { "file": "selfCheck/NOVA_FONTE/NOVA_FONTE.txt", "encoding": "utf-8",
+               "recordSeparator": "|", "putHeader": true,
+               "flushResults": true, "minTrue": 2 } }
+ ]
+}</code></pre>
+<p>O exemplo ainda não tem o item <code>heuristic</code>: assim, a primeira rodada mostra todos os candidatos, como explicado no passo 6. Pontos de atenção:</p>
+<ol>
+<li>Use o mesmo caminho em <code>selfCheckDuplicated.index</code> e em <code>finder.lucene.index</code>, e um caminho só desta fonte. O índice é recriado do zero a cada execução.</li>
+<li><code>minSimilarity</code> do finder: 0,85 é um bom começo para títulos. Um valor menor encontra mais candidatos, mas deixa a execução mais lenta e traz mais pares que não são duplicados.</li>
+<li>O título é sempre comparado (comparador dice com o mesmo <code>minSimilarity</code>), mesmo sem estar na lista de comparadores.</li>
+<li>Para fontes que trazem títulos em vários idiomas no mesmo campo JSON, mantenha <code>"splitDocumentField": "title"</code>: cada idioma vira um registro e é comparado separadamente.</li>
+<li>Opcional: <code>documentParallelism</code> define quantos registros são processados ao mesmo tempo (padrão: o número de processadores da máquina).</li>
+</ol>
+<div class="note">No relatório mongoDB, use sempre uma coleção nova, só desta fonte. Com "append": false, a coleção é apagada e recriada a cada execução: apontar para a coleção de outra base apaga os resultados dela.</div>
+<h4 id="passo-6-regra-de-decisao-heuristica">Passo 6 – Regra de decisão (heurística)</h4>
+<ol>
+<li>Se uma das heurísticas da seção 6.5 serve para a fonte, basta colocar o nome dela no item <code>heuristic</code>. Os campos do SQL precisam ter os nomes que ela usa.</li>
+<li>Na primeira execução, pode valer a pena deixar o item <code>heuristic</code> de fora. Assim, todos os candidatos com título parecido vão para o relatório, o que ajuda a conhecer a fonte e a decidir as regras. Use <code>minTrue</code> para não gravar pares com poucos campos em comum.</li>
+<li>Se nenhuma heurística existente serve, é preciso programar uma nova: uma classe em <code>src/main/scala/dd/heuristics</code> com o método <code>isDuplicated</code>, o registro do nome dela em <code>heuristicFactories</code>, no arquivo <code>src/main/scala/dd/configurators/ConfMain.scala</code>, e testes em <code>src/test/scala/dd</code>. Isso é feito pela equipe de desenvolvimento.</li>
+</ol>
+<h4 id="passo-7-script-de-execucao">Passo 7 – Script de execução</h4>
+<p>Copie um script pronto, troque o arquivo de configuração e dê permissão de execução:</p>
+<pre><code>cd /home/javaapps/sbt-projects/DeDup2
+cp bin/SelfCheckDuplicated_LIS.sh bin/SelfCheckDuplicated_NOVA_FONTE.sh
+# no arquivo novo, troque conf/self/LIS_Two_self.cfg por conf/self/NOVA_FONTE_self.cfg
+chmod +x bin/SelfCheckDuplicated_NOVA_FONTE.sh</code></pre>
+<p>Se a fonte deve entrar na verificação de todas as bases, acrescente-a em <code>bin/SelfCheckDuplicated_All.sh</code>, tanto na chamada do script quanto na linha que apaga os relatórios anteriores (<code>rm selfCheck/NOVA_FONTE/*</code>).</p>
+<h4 id="passo-8-executar-e-acompanhar">Passo 8 – Executar e acompanhar</h4>
+<p>Faça primeiro uma rodada de teste com poucos registros, colocando <code>LIMIT 1000</code> no final do SQL. Quando o resultado estiver bom, tire o <code>LIMIT</code> e rode a fonte inteira:</p>
+<pre><code>cd /home/javaapps/sbt-projects/DeDup2/bin
+nohup ./SelfCheckDuplicated_NOVA_FONTE.sh &amp;
+tail -f nohup.out</code></pre>
+<p>Na saída aparecem, em ordem: a exportação do MySQL para o CSV, <code>Generating Lucene index: … OK</code> e <code>Generating similar documents …</code>, seguido de <code>+++1000</code>, <code>+++2000</code>… a cada mil registros comparados. O fim é marcado por <code>OK</code>. Se a contagem parar por muito tempo, veja a seção 6.4: o comparador de URLs acessa a internet e pode ficar lento com sites fora do ar.</p>
+<h4 id="passo-9-analisar-e-ajustar">Passo 9 – Analisar e ajustar</h4>
+<ol>
+<li>Abra o relatório pipe numa planilha, com <code>|</code> como separador (veja "Como ler o relatório pipe", na seção 6.6).</li>
+<li>Confira uma amostra dos pares: os que não são duplicados indicam regras frouxas demais; duplicados conhecidos que não apareceram indicam regras rígidas demais ou <code>minSimilarity</code> alto demais.</li>
+<li>Ajuste <code>minSimilarity</code>, os comparadores, <code>minTrue</code> ou a heurística e rode de novo. Os relatórios em arquivo são sobrescritos: copie antes os que quiser guardar.</li>
+</ol>
+<h3 id="8-3-fonte-nova-aproveitando-uma-configuracao-existente">8.3 Fonte nova aproveitando uma configuração existente</h3>
+<p>Quando a fonte nova tem o mesmo tipo de registro e os mesmos campos de uma base já verificada, não é preciso montar tudo de novo. As regras (comparadores e heurística) continuam as mesmas; só mudam a origem dos registros e os arquivos de saída. Exemplo: verificar só os artigos de revista com outro nível de tratamento ou outro status, usando as regras da LILACS_Sas.</p>
+<ol>
+<li>Escolha, na tabela do capítulo 6, a configuração de <code>conf/self</code> mais parecida com a fonte e copie-a com um nome novo: <code>cp conf/self/LILACS_Sas_Seven_self.cfg conf/self/NOVA_FONTE_self.cfg</code>.</li>
+<li>Copie também o SQL dessa configuração (<code>cp sqls/LILACS_Sas.sql sqls/NOVA_FONTE.sql</code>) e mude só o que escolhe os registros, normalmente o <code>WHERE</code> e o texto fixo de <code>dbase</code>. Os nomes das colunas devem continuar iguais, porque a heurística depende deles.</li>
+<li>Na cópia do .cfg, troque apenas os itens da tabela abaixo.</li>
+<li>Crie o script de execução (passo 7 da seção 8.2), faça uma rodada de teste e rode a fonte inteira (passo 8).</li>
+</ol>
+<table>
+<tr><th>Item do .cfg</th><th>O que fazer</th></tr>
+<tr><td><code>producer.mysql.sqlfs</code></td><td>Trocar pelo SQL novo (ou pelos SQLs, se houver um para os títulos em inglês).</td></tr>
+<tr><td><code>selfCheckDuplicated.outCsvFile</code></td><td>Trocar por um CSV só da fonte nova, por exemplo <code>csv/NOVA_FONTE.csv</code>.</td></tr>
+<tr><td><code>selfCheckDuplicated.index e finder.lucene.index</code></td><td>Trocar pelo mesmo caminho novo, por exemplo <code>indexes/NOVA_FONTE</code>.</td></tr>
+<tr><td><code>reporters: file do pipe</code></td><td>Trocar por um arquivo novo, por exemplo <code>selfCheck/NOVA_FONTE/NOVA_FONTE.txt</code>.</td></tr>
+<tr><td><code>reporters: collection do mongoDB</code></td><td>Trocar por uma coleção nova (ou retirar esse relatório).</td></tr>
+<tr><td><code>comparators, heuristic, minSimilarity</code></td><td>Manter como estão: são as regras que estão sendo aproveitadas.</td></tr>
+</table>
+<div class="note">Se algum caminho continuar igual ao da configuração original, a execução da fonte nova apaga o trabalho da outra base: o índice é recriado do zero e os relatórios e a coleção do MongoDB são sobrescritos. O índice da LILACS_Sas (indexes/LILACS_Sas), em especial, também é usado pela API.</div>
+<h4 id="quando-a-fonte-nova-chega-em-csv">Quando a fonte nova chega em CSV</h4>
+<p>Se os registros vêm num arquivo CSV em vez do MySQL, troque o bloco <code>mysql</code> do <code>producer</code> por um bloco <code>csv</code> (seção 6.1) e mantenha o resto:</p>
+<pre><code>"producer": {
+  "csv": {
+    "file": "csv/NOVA_FONTE_recebido.csv",
+    "schema": "file=csv_schema/NOVA_FONTE.txt",
+    "hasHeader": true,
+    "fieldSeparator": "|"
+  }
+}</code></pre>
+<ol>
+<li>O arquivo de schema (<code>csv_schema/NOVA_FONTE.txt</code>) tem uma linha <code>posição=campo</code> por coluna (a primeira coluna é a 0), com os mesmos nomes de campo da configuração aproveitada. Veja <code>csv_schema/LILACS_seven.txt</code>.</li>
+<li>O CSV também precisa das colunas <code>dbase</code> e <code>id</code>.</li>
+<li>Títulos em mais de um idioma não podem ficar juntos na mesma coluna separados por <code>//@//</code>: no CSV o título inteiro é tratado como um texto só, e os duplicados se perdem. Coloque cada título numa linha própria, repetindo os outros campos e o mesmo <code>id</code>.</li>
+</ol>
+<h2 id="9-servico-web-api">9. Serviço web (API)</h2>
 <p>O serviço permite que outros sistemas consultem e mantenham os índices do DeDup2 pela rede. Todas as respostas são em JSON, com codificação UTF-8.</p>
-<h3 id="8-1-iniciar-e-parar">8.1 Iniciar e parar</h3>
+<h3 id="9-1-iniciar-e-parar">9.1 Iniciar e parar</h3>
 <pre><code>bin/startServices.sh     # inicia (porta 7071)
 bin/stopServices.sh      # para</code></pre>
 <ol>
@@ -413,10 +567,10 @@ bin/stopServices.sh      # para</code></pre>
 <li>O log fica em <code>server/services.log</code>.</li>
 <li>O endereço base é <code>http://&lt;servidor&gt;:7071/DeDup2/services</code>.</li>
 <li>Os schemas são os arquivos .cfg da pasta conf e os índices são as pastas de indexes. Os arquivos da subpasta conf/self (verificação de cada base) não aparecem na API. Mudanças nesses arquivos valem na próxima chamada, sem reiniciar o serviço.</li>
-<li>A documentação da API, com formulários de teste, fica em http://&lt;servidor&gt;:7071/DeDup2/ e este manual em http://&lt;servidor&gt;:7071/DeDup2/manual.html (seção 9).</li>
+<li>A documentação da API, com formulários de teste, fica em http://&lt;servidor&gt;:7071/DeDup2/ e este manual em http://&lt;servidor&gt;:7071/DeDup2/manual.html (seção 10).</li>
 </ol>
 <div class="note">O serviço não pede senha. As funções <code>put</code>, <code>delete</code> e <code>optimize</code> alteram os índices; por isso ele deve ficar acessível apenas na rede interna.</div>
-<h3 id="8-2-resumo-das-funcoes">8.2 Resumo das funções</h3>
+<h3 id="9-2-resumo-das-funcoes">9.2 Resumo das funções</h3>
 <table>
 <tr><th>Método e caminho</th><th>O que faz</th></tr>
 <tr><td><code>GET /schemas</code></td><td>Lista os schemas (configurações) disponíveis.</td></tr>
@@ -429,14 +583,14 @@ bin/stopServices.sh      # para</code></pre>
 <tr><td><code>GET /optimize/{índice}</code></td><td>Otimiza um índice.</td></tr>
 </table>
 <p>Quando algo dá errado a resposta tem o formato <code>{"STATUS":"ERROR","MESSAGE":"…"}</code> (ou <code>{"error":"…"}</code> nas funções de consulta) e o código HTTP indica o tipo de problema: <strong>400</strong> pedido inválido (parâmetro faltando, nome errado), <strong>404</strong> não encontrado, <strong>405</strong> método errado, <strong>415</strong> tipo de conteúdo errado, <strong>500</strong> erro interno.</p>
-<h3 id="8-3-consultar-schemas-e-indices">8.3 Consultar schemas e índices</h3>
+<h3 id="9-3-consultar-schemas-e-indices">9.3 Consultar schemas e índices</h3>
 <pre><code>curl http://&lt;servidor&gt;:7071/DeDup2/services/schemas
 {"schemas":["LILACS_Sas_Seven","LILACS_Sas_Three"]}
 
 curl http://&lt;servidor&gt;:7071/DeDup2/services/indexes
 {"indexes":["DIREV","LILACS_MNT","LILACS_MNTam","LILACS_Sas",…,"LIS"]}</code></pre>
 <p>GET /schema/{schema} devolve o conteúdo do arquivo conf/{schema}.cfg. Por segurança, os itens user, pswd, password e credentials são retirados da resposta. Um schema inexistente devolve 404. Os arquivos de conf/self não podem ser consultados.</p>
-<h3 id="8-4-procurar-duplicados-get-get-duplicates-e-post-duplicates">8.4 Procurar duplicados (GET /get/duplicates e POST /duplicates)</h3>
+<h3 id="9-4-procurar-duplicados-get-get-duplicates-e-post-duplicates">9.4 Procurar duplicados (GET /get/duplicates e POST /duplicates)</h3>
 <p>As duas formas fazem exatamente a mesma busca e devolvem a mesma resposta. Use o POST quando os valores forem longos (muitos autores, títulos em vários idiomas), pois URLs muito longas podem ser recusadas.</p>
 <table>
 <tr><th>Parâmetro</th><th>Obrigatório</th><th>Descrição</th></tr>
@@ -480,7 +634,7 @@ script=sci_arttext&amp;pid=S0365-05962008000500005"</code></pre>
 </ol>
 <div class="note">Só aparecem os candidatos aprovados pela heurística do schema. Por isso vale a pena enviar todos os campos disponíveis: um campo ausente vira undefined e pode impedir a aprovação. Exemplo: no schema <code>LILACS_Sas_Three</code>, quando o título é apenas parecido, a revista e o ano precisam ser parecidos; sem <code>title_serial</code> e <code>publication_year</code> esse candidato nunca é aprovado.</div>
 <p>Erros comuns: parâmetro fora do schema (400 Parameters not in schema: …, com a lista dos aceitos), campo de busca vazio (400), schema inexistente (400), parâmetro database (400, não é mais aceito), índice indicado no schema inexistente (500), POST sem formulário (415), GET em /duplicates (405).</p>
-<h3 id="8-5-incluir-um-registro-post-put">8.5 Incluir um registro (POST /put)</h3>
+<h3 id="9-5-incluir-um-registro-post-put">9.5 Incluir um registro (POST /put)</h3>
 <pre><code>curl -X POST http://&lt;servidor&gt;:7071/DeDup2/services/put/LILACS_Sas_Three/990001 \
  -H "Content-Type: application/json" \
 -d '{"title":"Artigo de teste","title_serial":"Rev. teste","publication_year":"2026"}'</code></pre>
@@ -490,19 +644,19 @@ script=sci_arttext&amp;pid=S0365-05962008000500005"</code></pre>
 <li>Respostas: <strong>201</strong> <code>{"STATUS":"OK"}</code> (incluído), <strong>409</strong> <code>{"STATUS":"ALREADY EXISTS"}</code> (já existe registro com esse id; nada é alterado), <strong>400</strong> (corpo ou campos inválidos).</li>
 <li>O registro já aparece na próxima busca. Lembre que ele se perde quando o índice é recriado (seção 7.1).</li>
 </ol>
-<h3 id="8-6-apagar-um-registro-get-delete">8.6 Apagar um registro (GET /delete)</h3>
+<h3 id="9-6-apagar-um-registro-get-delete">9.6 Apagar um registro (GET /delete)</h3>
 <pre><code>curl http://&lt;servidor&gt;:7071/DeDup2/services/delete/LILACS_Sas/990001</code></pre>
 <p>Apaga do índice todos os registros com o <code>id</code> informado. Respostas: <strong>200</strong> <code>{"STATUS":"OK"}</code>, <strong>404</strong> <code>{"STATUS":"NOT FOUND"}</code> (não havia registro com esse id).</p>
-<h3 id="8-7-otimizar-um-indice-get-optimize">8.7 Otimizar um índice (GET /optimize)</h3>
+<h3 id="9-7-otimizar-um-indice-get-optimize">9.7 Otimizar um índice (GET /optimize)</h3>
 <pre><code>curl http://&lt;servidor&gt;:7071/DeDup2/services/optimize/LIS
 {"STATUS":"OK","segmentsBefore":4,"segmentsAfter":1}</code></pre>
 <p>Reorganiza o índice em uma única parte (segmento) e elimina de vez os registros apagados, o que deixa as buscas um pouco mais rápidas e libera espaço. É útil depois de muitas inclusões e exclusões. Em índices grandes (como LILACS_Sas) pode demorar minutos; as buscas continuam funcionando durante a operação, mas inclusões e exclusões esperam terminar. Por ser um GET, basta abrir o endereço para disparar a otimização, por isso evite colocá-lo em links.</p>
-<h2 id="9-pagina-web-de-documentacao">9. Página web de documentação</h2>
+<h2 id="10-pagina-web-de-documentacao">10. Página web de documentação</h2>
 <pre><code>http://&lt;servidor&gt;:7071/DeDup2/              # documentação da API
 http://&lt;servidor&gt;:7071/DeDup2/manual.html   # este manual</code></pre>
-<p>A página de documentação é servida pelo próprio serviço web (seção 8); não há nada a instalar ou iniciar à parte. Ela explica cada função da API com exemplos e tem dois formulários: Testar agora, que procura duplicados de um registro com o schema escolhido (o índice vem do schema), e Consultar schemas e índices, que lista os schemas e os índices e mostra o conteúdo de um schema. Os formulários só consultam: não alteram nenhum dado.</p>
+<p>A página de documentação é servida pelo próprio serviço web (seção 9); não há nada a instalar ou iniciar à parte. Ela explica cada função da API com exemplos e tem dois formulários: Testar agora, que procura duplicados de um registro com o schema escolhido (o índice vem do schema), e Consultar schemas e índices, que lista os schemas e os índices e mostra o conteúdo de um schema. Os formulários só consultam: não alteram nenhum dado.</p>
 <p>Este manual também é publicado como página web. Depois de alterar o arquivo doc/DeDup2 -  Manual do usuário.odt, gere a página de novo com python3 bin/manual2html.py "doc/DeDup2 -  Manual do usuário.odt" src/main/resources/server/manual.html e reinicie o serviço.</p>
-<h2 id="10-para-quem-usava-o-dedup-antigo">10. Para quem usava o DeDup antigo</h2>
+<h2 id="11-para-quem-usava-o-dedup-antigo">11. Para quem usava o DeDup antigo</h2>
 <p>O DeDup antigo (<code>https://dedup.bireme.org/services</code>) e o DeDup2 têm funções parecidas, mas não são intercambiáveis. As principais diferenças são:</p>
 <table>
 <tr><th>Assunto</th><th>DeDup antigo</th><th>DeDup2</th></tr>
@@ -519,7 +673,7 @@ http://&lt;servidor&gt;:7071/DeDup2/manual.html   # este manual</code></pre>
 <tr><td>Parâmetro <code>token</code></td><td>Aceito e ignorado</td><td>Não existe (é recusado como campo fora do schema)</td></tr>
 </table>
 <p>As funções abaixo existiam no DeDup antigo e <strong>não existem</strong> no DeDup2: a página inicial <code>GET /</code>, o schema em XML (<code>/schema/xml/…</code>), a busca e a carga em lote em texto (<code>/raw/duplicates</code>, <code>/raw/put</code>, <code>/putDocs</code>), o apagamento de um índice inteiro (<code>/reset</code>), o teste de índice (<code>/test</code>) e os endpoints de teste (<code>/putXXX</code>, <code>/xxx</code>). A carga completa de uma base é feita pelos programas da seção 7.</p>
-<h2 id="11-duvidas-e-problemas-comuns">11. Dúvidas e problemas comuns</h2>
+<h2 id="12-duvidas-e-problemas-comuns">12. Dúvidas e problemas comuns</h2>
 <table>
 <tr><th>Situação</th><th>O que fazer</th></tr>
 <tr><td>A API devolve <code>total: 0</code> para um registro que existe no índice.</td><td>Envie todos os campos do schema. Alguns schemas (como <code>LILACS_Sas_Seven</code>) exigem URL. Confira também se o título enviado é o mesmo do registro (ou em outro idioma, se o índice foi criado com <code>splitDocumentField</code>).</td></tr>

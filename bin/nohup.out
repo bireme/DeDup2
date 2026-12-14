@@ -1,0 +1,233 @@
+[info] running (fork) dd.SelfCheckDuplicated conf/LILACS_Sas_Seven_self.cfg
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::objectFieldOffset has been called by scala.runtime.LazyVals$ (file:/home/javaapps/sbt-projects/DeDup2/target/bg-jobs/sbt_7d469aaa/target/dfcbcc16/26d37501/scala-library-3.10.0.jar)
+WARNING: Please consider reporting this to the maintainers of class scala.runtime.LazyVals$
+WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+SLF4J(W): No SLF4J providers were found.
+SLF4J(W): Defaulting to no-operation (NOP) logger implementation
+SLF4J(W): See https://www.slf4j.org/codes.html#noProviders for further details.
+Generating CSV file: csv/LILACS_Sas_seven.csv...
+Executing query file: sqls/LILACS_Sas.sql ... OK
++++0
++++100000
++++200000
++++300000
++++400000
++++500000
++++600000
++++700000
++++800000
++++900000
++++1000000
++++1100000
++++1200000
++++1300000
++++1400000
++++1500000
++++1600000
++++1700000
+Executing query file: sqls/LILACS_Sas_ingles.sql ... OK
++++1800000
++++1900000
++++2000000
++++2100000
+CSV File generated.
+Generating Lucene index: indexes/LILACS_Sas ... Parameters:
+	fieldToIndex=title
+	fieldSeparator=,
+	hasHeader=
+	encoding=utf-8
+	schema=0=dbase,1=id,2=title,3=title_serial,4=publication_year,5=volume_serial,6=issue_number,7=author,8=pages,9=cooperative_center_code,10=literature_type,11=treatment_level,12=status,13=doi_number,14=electronic_address,15=link_fiadmin
+	csvFile=csv/LILACS_Sas_seven.csv
+	index=indexes/LILACS_Sas
+
+Indexing ...
+WARNING: A restricted method in java.lang.foreign.Linker has been called
+WARNING: java.lang.foreign.Linker::downcallHandle has been called by org.apache.lucene.store.PosixNativeAccess in an unnamed module (file:/home/javaapps/sbt-projects/DeDup2/target/bg-jobs/sbt_7d469aaa/target/f7582e01/4641257c/lucene-core-10.5.2.jar)
+WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
+WARNING: Restricted methods will be blocked in a future release unless native access is enabled
+
+nov. 16, 2026 4:19:22 PM org.apache.lucene.internal.vectorization.VectorizationProvider lookup
+ADVERTÊNCIA: Java vector incubator module is not readable. For optimal vector performance, pass '--add-modules jdk.incubator.vector' to enable Vector API.
++++0
++++100000
+Error indexing document field is empty. id=102412
++++200000
++++300000
++++400000
++++500000
++++600000
++++700000
++++800000
++++900000
++++1000000
++++1100000
++++1200000
++++1300000
++++1400000
++++1500000
++++1600000
++++1700000
++++1800000
++++1900000
++++2000000
++++2100000
+OK
+Generating similar documents ... +++1000
++++2000
++++3000
++++4000
++++5000
++++6000
++++7000
++++8000
++++9000
++++10000
++++11000
++++12000
++++13000
++++14000
++++15000
++++16000
++++17000
++++18000
++++19000
++++20000
++++21000
++++22000
++++23000
++++24000
++++25000
++++26000
++++27000
++++28000
++++29000
++++30000
++++31000
++++32000
++++33000
++++34000
++++35000
++++36000
++++37000
++++38000
++++39000
++++40000
++++41000
++++42000
++++43000
++++44000
++++45000
++++46000
++++47000
++++48000
++++49000
++++50000
++++51000
++++52000
++++53000
++++54000
++++55000
++++56000
++++57000
++++58000
++++59000
++++60000
++++61000
++++62000
++++63000
++++64000
++++65000
++++66000
++++67000
++++68000
++++69000
++++70000
++++71000
++++72000
++++73000
++++74000
++++75000
++++76000
++++77000
++++78000
++++79000
++++80000
++++81000
++++82000
++++83000
++++84000
++++85000
++++86000
++++87000
++++88000
++++89000
++++90000
++++91000
++++92000
++++93000
++++94000
++++95000
++++96000
++++97000
++++98000
++++99000
++++100000
++++101000
++++102000
++++103000
++++104000
++++105000
++++106000
++++107000
++++108000
++++109000
++++110000
++++111000
++++112000
++++113000
++++114000
++++115000
++++116000
++++117000
++++118000
++++119000
++++120000
++++121000
++++122000
++++123000
++++124000
++++125000
++++126000
++++127000
++++128000
++++129000
++++130000
++++131000
++++132000
++++133000
++++134000
++++135000
++++136000
++++137000
++++138000
++++139000
++++140000
++++141000
++++142000
++++143000
++++144000
++++145000
++++146000
++++147000
++++148000
++++149000
++++150000
++++151000
++++152000
++++153000
++++154000
++++155000
++++156000
++++157000
++++158000
