@@ -86,6 +86,7 @@
   <a class="l2" href="#8-1-primeiro-escolha-o-caso">8.1 Primeiro, escolha o caso</a>
   <a class="l2" href="#8-2-fonte-nova-com-configuracao-propria">8.2 Fonte nova com configuração própria</a>
   <a class="l2" href="#8-3-fonte-nova-aproveitando-uma-configuracao-existente">8.3 Fonte nova aproveitando uma configuração existente</a>
+  <a class="l2" href="#8-4-fonte-nova-que-chega-em-arquivo-csv-ou-pipe-sem-mysql">8.4 Fonte nova que chega em arquivo CSV ou pipe (sem MySQL)</a>
   <a class="l1" href="#9-servico-web-api">9. Serviço web (API)</a>
   <a class="l2" href="#9-1-iniciar-e-parar">9.1 Iniciar e parar</a>
   <a class="l2" href="#9-2-resumo-das-funcoes">9.2 Resumo das funções</a>
@@ -414,6 +415,7 @@ fiadmin.pswd=&lt;senha&gt;</code></pre>
 <tr><th>Situação</th><th>O que fazer</th></tr>
 <tr><td>A fonte nova tem os mesmos campos e o mesmo tipo de registro de uma base que já é verificada (por exemplo, outro recorte de artigos de revista da LILACS).</td><td>Aproveitar uma configuração existente (seção 8.3). Só mudam a origem dos registros e os nomes dos arquivos de saída.</td></tr>
 <tr><td>A fonte tem campos diferentes, outro tipo de registro ou precisa de outra regra de decisão.</td><td>Criar uma configuração própria (seção 8.2).</td></tr>
+<tr><td>Os registros não estão no MySQL: chegam num arquivo CSV ou pipe (exportado de outro sistema ou enviado por outra instituição).</td><td>Seguir a seção 8.4. Ela vale tanto com configuração própria quanto aproveitando uma existente.</td></tr>
 </table>
 <h3 id="8-2-fonte-nova-com-configuracao-propria">8.2 Fonte nova com configuração própria</h3>
 <p>Nos exemplos abaixo, a fonte nova se chama <code>NOVA_FONTE</code>. Troque esse nome pelo nome real da fonte em todos os arquivos.</p>
@@ -542,21 +544,96 @@ tail -f nohup.out</code></pre>
 <tr><td><code>comparators, heuristic, minSimilarity</code></td><td>Manter como estão: são as regras que estão sendo aproveitadas.</td></tr>
 </table>
 <div class="note">Se algum caminho continuar igual ao da configuração original, a execução da fonte nova apaga o trabalho da outra base: o índice é recriado do zero e os relatórios e a coleção do MongoDB são sobrescritos. O índice da LILACS_Sas (indexes/LILACS_Sas), em especial, também é usado pela API.</div>
-<h4 id="quando-a-fonte-nova-chega-em-csv">Quando a fonte nova chega em CSV</h4>
-<p>Se os registros vêm num arquivo CSV em vez do MySQL, troque o bloco <code>mysql</code> do <code>producer</code> por um bloco <code>csv</code> (seção 6.1) e mantenha o resto:</p>
-<pre><code>"producer": {
-  "csv": {
-    "file": "csv/NOVA_FONTE_recebido.csv",
-    "schema": "file=csv_schema/NOVA_FONTE.txt",
-    "hasHeader": true,
-    "fieldSeparator": "|"
-  }
-}</code></pre>
+<p>Se os registros da fonte nova chegam num arquivo CSV ou pipe, e não no MySQL, siga a seção 8.4. Nesse caso, o arquivo de schema deve usar os mesmos nomes de campo da configuração aproveitada (por exemplo, <code>csv_schema/LILACS_seven.txt</code> tem os campos usados pela LILACS_Sas).</p>
+<h3 id="8-4-fonte-nova-que-chega-em-arquivo-csv-ou-pipe-sem-mysql">8.4 Fonte nova que chega em arquivo CSV ou pipe (sem MySQL)</h3>
+<p>Às vezes os registros não estão no MySQL do FI-Admin: chegam num arquivo de texto exportado de outro sistema ou enviado por outra instituição. O SelfCheckDuplicated lê esse arquivo diretamente, sem SQL. Para o programa, CSV e pipe são a mesma coisa; só muda o caractere que separa as colunas:</p>
 <ol>
-<li>O arquivo de schema (<code>csv_schema/NOVA_FONTE.txt</code>) tem uma linha <code>posição=campo</code> por coluna (a primeira coluna é a 0), com os mesmos nomes de campo da configuração aproveitada. Veja <code>csv_schema/LILACS_seven.txt</code>.</li>
-<li>O CSV também precisa das colunas <code>dbase</code> e <code>id</code>.</li>
-<li>Títulos em mais de um idioma não podem ficar juntos na mesma coluna separados por <code>//@//</code>: no CSV o título inteiro é tratado como um texto só, e os duplicados se perdem. Coloque cada título numa linha própria, repetindo os outros campos e o mesmo <code>id</code>.</li>
+<li>Arquivo pipe: colunas separadas por <code>|</code>. É o formato padrão do DeDup2 e o mais seguro, porque o <code>|</code> quase nunca aparece dentro dos textos.</li>
+<li>Arquivo CSV: colunas separadas por vírgula (<code>,</code>). Planilhas do Excel em português costumam gravar o CSV com ponto e vírgula (<code>;</code>).</li>
 </ol>
+<p>Os passos 2, 3 e 4 da seção 8.2 (credenciais, SQL e <code>conf/jsonFields.txt</code>) não são necessários. O resto continua valendo.</p>
+<h4 id="passo-1-preparar-e-conferir-o-arquivo">Passo 1 – Preparar e conferir o arquivo</h4>
+<ol>
+<li>Uma linha por registro, com as colunas sempre na mesma ordem. A primeira linha pode ser um cabeçalho com os nomes das colunas.</li>
+<li>As colunas <code>dbase</code> (nome da fonte, o mesmo texto em todas as linhas) e <code>id</code> (identificador do registro) são obrigatórias. Se o arquivo recebido não tiver <code>dbase</code>, acrescente essa coluna antes de usar.</li>
+<li>Precisa haver a coluna do campo de busca (normalmente o título) e uma coluna para cada campo que será comparado.</li>
+<li>Se um valor contém o separador (por exemplo, uma vírgula num título, num CSV com vírgulas), ele deve estar entre aspas duplas: <code>"Silva, João"</code>. Uma aspa dentro de um valor entre aspas é escrita duas vezes: <code>""</code>.</li>
+<li>Campos com várias ocorrências (autores, URLs, DOIs) ficam na mesma coluna, separados por <code>//@//</code>.</li>
+<li>Títulos em mais de um idioma não podem ficar juntos na mesma coluna separados por <code>//@//</code>: o título inteiro é tratado como um texto só, e os duplicados se perdem. Coloque cada título numa linha própria, repetindo os outros campos e o mesmo <code>id</code>.</li>
+<li>Espaços no começo e no fim dos valores são retirados, e linhas em branco são ignoradas.</li>
+<li>Codificação: de preferência UTF-8. Arquivos gravados no Windows ou no Excel costumam vir em windows-1252. Nesse caso, informe <code>"encoding": "windows-1252"</code> na configuração ou converta o arquivo com <code>iconv -f WINDOWS-1252 -t UTF-8 entrada.csv &gt; saida.csv</code>.</li>
+<li>Guarde o arquivo na pasta <code>csv</code>, com um nome só desta fonte, por exemplo <code>csv/NOVA_FONTE_recebido.txt</code>.</li>
+</ol>
+<p>Para conferir um arquivo pipe, veja as primeiras linhas e conte quantas colunas tem cada linha. Todas devem ter o mesmo número:</p>
+<pre><code>cd /home/javaapps/sbt-projects/DeDup2
+head -3 csv/NOVA_FONTE_recebido.txt
+awk -F'|' '{print NF}' csv/NOVA_FONTE_recebido.txt | sort | uniq -c</code></pre>
+<p>A última linha mostra quantas linhas do arquivo têm cada número de colunas. Se aparecer mais de um número, há linhas quebradas ou com <code>|</code> a mais. Num CSV com vírgulas essa contagem não serve, porque as vírgulas dentro das aspas também seriam contadas.</p>
+<h4 id="passo-2-arquivo-de-schema">Passo 2 – Arquivo de schema</h4>
+<p>O schema diz qual campo está em cada coluna. Crie <code>csv_schema/NOVA_FONTE.txt</code> com uma linha <code>posição=campo</code> por coluna. A primeira coluna é a 0. Os nomes do cabeçalho do arquivo não são usados: valem os nomes do schema. Colunas que não estão no schema são ignoradas. Para um arquivo com as colunas dbase, id, título, revista, volume, número, autores e página inicial:</p>
+<pre><code>0=dbase
+1=id
+2=title
+3=title_serial
+4=volume_serial
+5=issue_number
+6=author
+7=initial_page</code></pre>
+<p>Os nomes de campo são os que a configuração vai usar nos comparadores, no relatório e, se houver, na heurística (veja o passo 3 da seção 8.2 sobre os nomes que cada heurística espera). Veja também o exemplo <code>csv_schema/LILACS_seven.txt</code>. O schema também pode ser escrito direto no .cfg, em uma linha: <code>"schema": "0=dbase,1=id,2=title,…"</code>.</p>
+<h4 id="passo-3-arquivo-de-configuracao">Passo 3 – Arquivo de configuração</h4>
+<p>Crie <code>conf/self/NOVA_FONTE_self.cfg</code>. A diferença para o exemplo da seção 8.2 é o bloco <code>producer</code>, que agora é <code>csv</code>, e o bloco <code>selfCheckDuplicated</code>, que só precisa do índice:</p>
+<pre><code>{
+  "producer": {
+    "csv": {
+      "file": "csv/NOVA_FONTE_recebido.txt",
+      "schema": "file=csv_schema/NOVA_FONTE.txt",
+      "hasHeader": true,
+      "fieldSeparator": "|",
+      "encoding": "utf-8"
+    }
+  },
+  "selfCheckDuplicated": { "index": "indexes/NOVA_FONTE" },
+  "finder": {
+    "lucene": { "index": "indexes/NOVA_FONTE", "searchField": "title", "minSimilarity": 0.85 }
+  },
+  "comparators": [
+    { "levenshteinJaccard": { "fieldName": "title_serial", "normalize": true, "minSimilarity": 0.5 } },
+    { "number": { "fieldName": "volume_serial" } },
+    { "number": { "fieldName": "issue_number" } },
+    { "authors": { "fieldName": "author" } },
+    { "regex": { "fieldName": "initial_page", "normalize": true,
+                "regex": "e?0*(\\d+)", "compString": "$1" } }
+  ],
+  "reporters": [
+    { "pipe": { "file": "selfCheck/NOVA_FONTE/NOVA_FONTE.txt", "encoding": "utf-8",
+               "recordSeparator": "|", "putHeader": true,
+               "flushResults": true, "minTrue": 2 } }
+  ]
+}</code></pre>
+<table>
+<tr><th>Item do bloco csv</th><th>O que é</th></tr>
+<tr><td><code>file</code></td><td>O arquivo recebido. Ele só é lido, nunca alterado.</td></tr>
+<tr><td><code>schema</code></td><td>O arquivo de schema do passo 2 (<code>file=…</code>) ou o schema escrito em uma linha.</td></tr>
+<tr><td><code>hasHeader</code></td><td><code>true</code> se a primeira linha é um cabeçalho; ela é pulada. O padrão é <code>false</code>: se a linha de cabeçalho existir e este item for esquecido, ela vira um registro.</td></tr>
+<tr><td><code>fieldSeparator</code></td><td>O separador das colunas: <code>"|"</code> (o padrão, se o item for omitido), <code>","</code> ou <code>";"</code>.</td></tr>
+<tr><td><code>encoding</code></td><td>A codificação do arquivo. O padrão é <code>utf-8</code>.</td></tr>
+</table>
+<ol>
+<li>Não existe <code>outCsvFile</code>: o próprio arquivo recebido é usado. Os itens <code>outCsvFile</code>, <code>encoding</code> e <code>fieldSeparator</code> do bloco <code>selfCheckDuplicated</code> só valem quando a origem é o MySQL.</li>
+<li>Use o mesmo caminho em <code>selfCheckDuplicated.index</code> e em <code>finder.lucene.index</code>, só desta fonte. O índice é recriado do zero a cada execução.</li>
+<li>Comparadores, heurística e relatórios seguem os passos 5 e 6 da seção 8.2. Se estiver aproveitando uma configuração existente (seção 8.3), copie esses blocos dela e use no schema os mesmos nomes de campo.</li>
+</ol>
+<div class="note">Não use como "file" o arquivo indicado em outCsvFile de outra configuração: quando a outra configuração rodar, o MySQL grava por cima dele.</div>
+<h4 id="passo-4-executar-e-analisar">Passo 4 – Executar e analisar</h4>
+<p>O script de execução é criado como no passo 7 da seção 8.2. Para uma rodada de teste, gere um arquivo menor com o cabeçalho e os 1000 primeiros registros, e aponte o item <code>file</code> para ele:</p>
+<pre><code>head -1001 csv/NOVA_FONTE_recebido.txt &gt; csv/NOVA_FONTE_teste.txt</code></pre>
+<p>Depois rode com <code>nohup</code> como no passo 8 da seção 8.2. Como não há MySQL, a saída começa direto em <code>Generating Lucene index: … OK</code>. Registros com erro são pulados e a execução continua. Cada um gera no <code>nohup.out</code> (uma vez ao criar o índice e outra ao comparar) uma mensagem com o número da linha, como <code>CSVProducer: line 2274 skipped: …</code>. Os motivos mais comuns:</p>
+<ol>
+<li><code>Invalid position. Record size=1 Position=1</code>: a linha tem menos colunas do que o schema pede. Se isso acontecer com quase todas as linhas, o <code>fieldSeparator</code> está errado.</li>
+<li><code>Invalid character between encapsulated token and delimiter</code>: um valor começa com aspas, mas continua depois de fechá-las, como em <code>"Ngoc Linh " ginseng in Quang Nam province</code>.</li>
+<li><code>unclosed quote</code>: aspas abertas que não fecham em até 1000 linhas. A leitura recomeça na linha seguinte.</li>
+</ol>
+<p>Para não perder esses registros, corrija as linhas indicadas no arquivo e rode de novo. Por fim, analise o relatório como no passo 9 da seção 8.2.</p>
 <h2 id="9-servico-web-api">9. Serviço web (API)</h2>
 <p>O serviço permite que outros sistemas consultem e mantenham os índices do DeDup2 pela rede. Todas as respostas são em JSON, com codificação UTF-8.</p>
 <h3 id="9-1-iniciar-e-parar">9.1 Iniciar e parar</h3>

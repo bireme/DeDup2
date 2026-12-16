@@ -76,3 +76,46 @@ class CSVProducerSuite extends munit.FunSuite:
     assertEquals(new CSVProducer(commaContent, schema, hasHeader = true).getDocuments.toList, Nil)
     assertEquals(new CSVProducer(commaContent, schema, hasHeader = true, fieldSeparator = ',')
       .getDocuments.toList.map(_.fields), List(Seq("id" -> "1", "title" -> "First row")))
+
+  test("CSVProducer skips a record with text after a closing quote and goes on (record wpr-2334)"):
+    val producer = new CSVProducer(
+      csv = "id|title|journal\n" +
+        "1|First title|J1\n" +
+        "2|\"Ngoc Linh \" ginseng in Quang Nam province|Pharmaceutical Journal\n" +
+        "3|Third title|J3\n",
+      schema = Map(0 -> "id", 1 -> "title", 2 -> "journal"),
+      hasHeader = true
+    )
+
+    assertEquals(producer.getDocuments.toList.map(_.fields.head), List("id" -> "1", "id" -> "3"))
+
+  test("CSVProducer keeps quoted values with line breaks in one record"):
+    val producer = new CSVProducer(
+      csv = "id|title\n1|\"First line\nsecond line\"\n2|Two\n",
+      schema = Map(0 -> "id", 1 -> "title"),
+      hasHeader = true
+    )
+
+    assertEquals(producer.getDocuments.toList.map(_.fields),
+      List(Seq("id" -> "1", "title" -> "First line\nsecond line"), Seq("id" -> "2", "title" -> "Two")))
+
+  /**
+   * Splits content with a RecordReader.
+   *
+   * @return the record start lines and the reported (line, reason) pairs
+   */
+  private def split(content: String): (List[Long], List[(Long, String)]) =
+    val reported = scala.collection.mutable.ListBuffer.empty[(Long, String)]
+    val reader = CSVProducer.RecordReader(java.io.BufferedReader(java.io.StringReader(content)), '|',
+      (line, reason) => reported += line -> reason)
+    (reader.map(_.line).toList, reported.toList)
+
+  test("RecordReader reports an unclosed quote by line number and restarts at the next line"):
+    val (lines, reported) = split("1|a\n2|\"open quote\n3|b\n\n4|c")
+    assertEquals(lines, List(1L, 3L, 5L))
+    assertEquals(reported, List(2L -> "unclosed quote"))
+
+  test("RecordReader follows doubled quotes and quotes that do not start a field"):
+    val (lines, reported) = split("1|\"a \"\"quoted\"\" word\"\n2|5\" disk\n3|\"x\ny\"\n4|z")
+    assertEquals(lines, List(1L, 2L, 3L, 5L))
+    assertEquals(reported, Nil)
