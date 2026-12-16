@@ -1,0 +1,9 @@
+0=dbase
+1=id
+2=title
+3=title_serial
+5=issue_number
+6=author
+7=initial_page
+8=doi_number
+9=electronic_address
