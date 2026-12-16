@@ -1,5 +1,8 @@
 package dd.reporters
 
+import java.time.Instant
+import java.util.Date
+
 import scala.collection.mutable
 import scala.jdk.CollectionConverters.BufferHasAsJava
 import scala.util.{Failure, Success, Try}
@@ -135,7 +138,8 @@ class MongoDBReporter(database: String,
    * @param results comparison results produced for the document pair
    * @return document with "<field>_1"/"<field>_2" keys followed by one
    *         sub-document per result keyed by its field name (a later result
-   *         for the same field replaces an earlier one)
+   *         for the same field replaces an earlier one) and by "_metadata",
+   *         whose "entryDate" is the current date and time
    */
   private def buildReportDocument(originalDoc: Document,
                                   currentDoc: Document,
@@ -149,7 +153,8 @@ class MongoDBReporter(database: String,
         )
 
     val resultFields = results.map(MongoDBReporter.resultFieldFor)
-    (baseFields ++ resultFields).foldLeft(new bson.Document()):
+    val metadataField = MongoDBReporter.metadataFieldFor(Date.from(Instant.now()))
+    (baseFields ++ resultFields :+ metadataField).foldLeft(new bson.Document()):
       case (doc, (key, value)) => doc.append(key, value)
 
   /**
@@ -177,6 +182,16 @@ private[reporters] object MongoDBReporter:
    */
   def shouldWriteResults(results: Seq[CompResult], minTrue: Int): Boolean =
     results.count(_.isSimilar == SimilarityStatus.yes) >= minTrue
+
+  /**
+   * Builds the metadata sub-document of a report document.
+   *
+   * @param entryDate date and time the report document is created
+   * @return the key "_metadata" and a sub-document whose "entryDate" is
+   *         stored as a BSON date
+   */
+  def metadataFieldFor(entryDate: Date): (String, bson.Document) =
+    "_metadata" -> new bson.Document("entryDate", entryDate)
 
   /**
    * Converts a single comparison result into the nested BSON format persisted by

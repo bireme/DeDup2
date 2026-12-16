@@ -62,3 +62,11 @@ class MongoDBReporterSuite extends munit.FunSuite:
     assertEquals(MongoDBReporter.shouldWriteResults(Seq(similarResult, differentResult), minTrue = 0), true)
     assertEquals(MongoDBReporter.shouldWriteResults(Seq(similarResult, differentResult), minTrue = 1), true)
     assertEquals(MongoDBReporter.shouldWriteResults(Seq(similarResult, differentResult), minTrue = 2), false)
+
+  test("metadataFieldFor stores the entry date as a BSON date under _metadata.entryDate"):
+    val entryDate = java.util.Date.from(java.time.Instant.parse("2026-12-16T12:30:00Z"))
+    val (key, metadata) = MongoDBReporter.metadataFieldFor(entryDate)
+
+    assertEquals(key, "_metadata")
+    assertEquals(metadata.keySet().size(), 1)
+    assertEquals(metadata.getDate("entryDate"), entryDate)

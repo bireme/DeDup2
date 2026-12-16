@@ -1,6 +1,6 @@
 name := "DeDup2"
 
-version := "1.15.4"
+version := "1.15.5"
 
 scalaVersion := "3.10.1"
 
